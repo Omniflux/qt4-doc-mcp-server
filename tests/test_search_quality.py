@@ -1568,3 +1568,93 @@ def test_doxygen_file_name_finds_its_file_reference(doxygen_settings: Settings) 
     paths = _paths(doxygen_settings.index_db_path, "exnode.h")
     assert paths[0] == "exnode_8h.md"
     assert paths.index("exnode_8h.md") < paths.index("exnode_8h_source.md")
+
+
+def _doxygen_decl(text: str, href: str) -> str:
+    """Return a Doxygen member summary row linking a member by name."""
+    return (
+        '<tr><td class="memItemLeft">void&#160;</td>'
+        f'<td class="memItemRight"><a class="el" href="{href}">{text}</a> ()</td></tr>'
+    )
+
+
+def _doxygen_member(anchor: str, signature: str, doc: str) -> str:
+    """Return a Doxygen member's anchor and memitem."""
+    return (
+        f'<a id="{anchor}" name="{anchor}"></a>'
+        f'<h2 class="memtitle">{signature.split("::")[-1]}</h2>'
+        '<div class="memitem"><div class="memproto"><table class="memname"><tr>'
+        f'<td class="memname">{signature}</td></tr></table></div>'
+        f'<div class="memdoc"><p>{doc}</p></div></div>'
+    )
+
+
+@pytest.mark.asyncio
+async def test_doxygen_symbol_query_finds_the_page_documenting_it(tmp_path: Path) -> None:
+    """A Doxygen global or macro, anchored under a hash, is found on its page."""
+    root = tmp_path / "doxygen"
+    sdk = "Example SDK"
+    _write(root, "exdefs_8h.html", _doxygen_page(
+        sdk, "exdefs.h File Reference", "exdefs.h File Reference",
+        '<table class="memberdecls">'
+        + _doxygen_decl("EX_EXPORT", "#a77") + _doxygen_decl("exMax", "#a81")
+        + _doxygen_decl("exMax", "#a82") + "</table>"
+        + _doxygen_member("a77", "#define EX_EXPORT", "Exports a symbol.")
+        + _doxygen_member("a81", "int exMax", "The larger of two ints.")
+        + _doxygen_member("a82", "double exMax", "The larger of two doubles."),
+    ))
+    # Doxygen 1.7 links members with the page's own file name.
+    _write(root, "exutil_8h.html", _doxygen_page(
+        sdk, "exutil.h File Reference", "exutil.h File Reference",
+        '<table class="memberdecls">'
+        + _doxygen_decl("exClamp", "exutil_8h.html#b5") + "</table>"
+        + _doxygen_member("b5", "int exClamp", "Clamps a value."),
+    ))
+    _write(root, "exporting.html", _doxygen_page(
+        sdk, "Exporting", "Exporting",
+        "<p>Mark exported classes with EX_EXPORT; EX_EXPORT expands per compiler, "
+        "so every EX_EXPORT class and EX_EXPORT function links. Use exMax and "
+        "exMax again; exMax, exMax, exClamp and exClamp.</p>",
+    ))
+    # A member name documented on many pages is not a symbol.
+    for name in ("ExBox", "ExImage", "ExFile", "ExSize"):
+        stem = "class_" + name.lower()
+        _write(root, f"{stem}.html", _doxygen_page(
+            sdk, f"{name} Class Reference", f"{name} Class Reference",
+            '<table class="memberdecls">' + _doxygen_decl("size", "#c1") + "</table>"
+            + _doxygen_member("c1", f"int {name}::size", "The size."),
+        ))
+    settings = Settings(qt_doc_base=root, preindex_docs=False, md_cache_size=4)
+    ensure_dirs(settings)
+    build_index(settings.index_db_path, root)
+    configure_from_settings(settings)
+
+    async def found(query: str) -> list[tuple[str, str | None]]:
+        result = await search_documentation(query=query)
+        return [(r["path"], r.get("fragment")) for r in result["results"]]
+
+    assert (await found("EX_EXPORT"))[0] == ("exdefs_8h.md", "#a77")
+    # Overloads on one page count once; the first one's anchor is given.
+    assert (await found("exMax"))[0] == ("exdefs_8h.md", "#a81")
+    assert (await found("exClamp()"))[0] == ("exutil_8h.md", "#b5")
+    assert {fragment for _path, fragment in await found("size")} == {None}
+    # The fragment reads the symbol, with its overloads.
+    read = await read_documentation("exdefs_8h.md", fragment="#a81", section_only=True)
+    assert "The larger of two ints." in read["markdown"]
+    assert "The larger of two doubles." in read["markdown"]
+    assert "Exports a symbol." not in read["markdown"]
+
+
+def test_symbol_rules_stay_with_their_flavor() -> None:
+    """Qt symbols are anchors named after them; Doxygen's, member-summary links."""
+    html = (
+        '<html><head><meta name="generator" content="Doxygen 1.15.0"/></head><body>'
+        '<div class="contents"><table class="memberdecls">'
+        + _doxygen_decl("EX_EXPORT", "#a77") + _doxygen_decl("exOther", "other_8h.html#a9")
+        + '</table><a id="details"></a><p>See <a href="#a77">EX_EXPORT</a>.</p></div>'
+        "</body></html>"
+    )
+    soup = BeautifulSoup(html, "lxml")
+    anchors = {("EX_EXPORT", "a77"), ("details", "details"), ("a77", "a77")}
+    assert DOXYGEN.symbols(soup, "exdefs_8h.html", anchors) == {("EX_EXPORT", "a77")}
+    assert QT.symbols(soup, "exdefs_8h.html", anchors) == {("details", "details"), ("a77", "a77")}

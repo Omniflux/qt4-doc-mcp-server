@@ -50,6 +50,20 @@ class Flavor:
         """
         return KIND_PAGE
 
+    def symbols(
+        self, soup: BeautifulSoup, page_path: str, anchors: set[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        """Return the anchors among a page's that name a symbol it documents.
+
+        anchors are the page's own (name, anchor) pairs: its element ids and
+        anchor names (name and anchor alike) and its links to anchors on
+        itself (link text, anchor).  page_path is the page's root-relative
+        HTML path.  A one-word query naming a symbol documented on few pages
+        finds them at its anchor, as 'qobject_cast' or 'LIB_EXPORT' (see
+        search._symbol_pages).
+        """
+        return set()
+
     def member_anchors(self, soup: BeautifulSoup) -> set[tuple[str, str]]:
         """Return (name, anchor) pairs for members a page documents under
         another member's anchor, beyond its own anchors and links.

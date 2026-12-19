@@ -106,6 +106,12 @@ class QtFlavor(Flavor):
             return KIND_SOURCE
         return KIND_PAGE
 
+    def symbols(
+        self, soup: BeautifulSoup, page_path: str, anchors: set[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        """Qt names a symbol's anchor after it: '#qobject_cast', '#Q_OBJECT'."""
+        return {(name, anchor) for name, anchor in anchors if name == anchor}
+
     def entity_name(self, title: str) -> str:
         """"QObject Class Reference", "Item QML Type" and the Qt 4 forms
         "QML Item Element" and "QML Basic Type: int" yield "QObject", "Item",

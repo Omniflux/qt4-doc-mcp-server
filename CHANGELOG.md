@@ -66,7 +66,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`qobject_cast`, `Q_OBJECT`, `QStringLiteral`) places the class or header
   page documenting it first, after any page named after the query in the
   query's own case, with its `fragment` (`qDebug` gives the qDebug() function
-  before the QDebug class): such a name is an anchor on at most three pages
+  before the QDebug class, `scene` the global before the Scene class): such a
+  name is documented on at most three pages. In Qt docs it is an anchor named
+  after the symbol; in Doxygen docs, which anchor it under a hash, a link in
+  the page's member summary, so `LIB_EXPORT` finds `defines_8h` at the macro's
+  definition
 - `QT_DOC_NAME` and `QT_DOC_DESCRIPTION` settings name the documentation set
   in the MCP tool descriptions, so several server instances can be told apart
 - `section` and `page_type` fields on `search_documentation` results. A

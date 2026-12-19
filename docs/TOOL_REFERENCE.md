@@ -264,10 +264,13 @@ A class page that inherits the member gets `inherited_from` instead.
   member list documents that member, the class) come first, followed for
   such a query by the page documenting the member, which for an inherited
   member is a base class page, added even if it does not match the query.
-  A one-word query that is an anchor on at most three pages (a global
-  function or macro such as `qobject_cast`) is followed by those pages the
-  same way, but goes above a page named after the query only when case is
-  ignored (`qDebug` puts the qDebug() function before the QDebug class)
+  A one-word query naming a symbol documented on at most three pages (a
+  global function or macro such as `qobject_cast`, or in Doxygen docs
+  `LIB_EXPORT`) is followed by those pages the same way, but goes above a
+  page named after the query only when case is ignored (`qDebug` puts the
+  qDebug() function before the QDebug class). A Qt page documents
+  a symbol under an anchor named after it; a Doxygen page under a hash
+  anchor its member summary links by name
 - Then by BM25 score with title > headings > body weighting, multiplied by a
   page-type factor that demotes member lists, obsolete/Qt 3 member pages,
   member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`)

@@ -67,11 +67,12 @@ META_SCHEMA = (
 # under another anchor: Qt 4 documents QWidget::setGeometry under
 # '#geometry-prop'.  Member lists also have a row for each link to an
 # anchor on another indexed page, whose docs rowid is home: they name the
-# page documenting an inherited member.
+# page documenting an inherited member.  symbol is 1 for a row naming a
+# symbol the page documents, as the page's flavor tells (see Flavor.symbols).
 ANCHORS_SCHEMA = (
     "CREATE TABLE IF NOT EXISTS anchors ("
     "id INTEGER PRIMARY KEY, doc INTEGER NOT NULL, name TEXT NOT NULL, "
-    "target TEXT, home INTEGER"
+    "target TEXT, home INTEGER, symbol INTEGER NOT NULL DEFAULT 0"
     ");"
 )
 ANCHORS_INDEX = "CREATE INDEX IF NOT EXISTS anchors_name_doc ON anchors (name, doc);"
@@ -392,6 +393,10 @@ def build_index(
                         for name, target in sorted(flavor.member_anchors(soup))
                         if (name, None, target) not in own
                     ]
+                    symbols = flavor.symbols(
+                        soup, path_rel,
+                        {(name, target) for name, page, target in anchors if page is None},
+                    )
                     title, headings, body, flavor = _extract_text_content(soup, flavor)
 
                     # Skip if no meaningful content
@@ -416,9 +421,12 @@ def build_index(
                     doc = cur.lastrowid
                     doc_ids[document_path] = doc
                     cur.executemany(
-                        "INSERT INTO anchors (doc, name, target) VALUES (?, ?, ?)",
+                        "INSERT INTO anchors (doc, name, target, symbol) VALUES (?, ?, ?, ?)",
                         [
-                            (doc, name, None if target == name else target)
+                            (
+                                doc, name, None if target == name else target,
+                                int((name, target) in symbols),
+                            )
                             for name, page, target in anchors
                             if page is None
                         ],
@@ -807,25 +815,26 @@ def _symbol_pages(
 ) -> tuple[str | None, dict[int, str]]:
     """Return (symbol, {docs rowid: fragment}) for a one-word symbol query.
 
-    The pages are those with an anchor named after the query, when there are
-    at most MAX_SYMBOL_PAGES of them; otherwise (None, {}).  named_pages,
-    the docs rowids of pages named after the query, are about it rather than
-    a symbol on it (QWidget's constructor is '#QWidget') and get no fragment.
+    The pages are those documenting a symbol of that name (see
+    Flavor.symbols), when there are at most MAX_SYMBOL_PAGES of them;
+    otherwise (None, {}).  The fragment is the symbol's first anchor on the
+    page (its overloads are read with it).  named_pages, the docs rowids of
+    pages named after the query, are about it rather than a symbol on it
+    (QWidget's constructor is '#QWidget') and get no fragment.
     """
     word = _SYMBOL_QUERY_RE.match(query)
     if not word:
         return None, {}
     symbol = word.group(1)
-    docs = [
-        doc for (doc,) in con.execute(
-            "SELECT doc FROM anchors "
-            "WHERE name = ? AND target IS NULL AND home IS NULL ORDER BY id LIMIT ?",
-            (symbol, MAX_SYMBOL_PAGES + 1),
-        )
-    ]
-    if not docs or len(docs) > MAX_SYMBOL_PAGES:
+    # min(id) makes the bare column come from each page's first row.
+    rows = con.execute(
+        "SELECT doc, coalesce(target, name), min(id) FROM anchors "
+        "WHERE name = ? AND symbol GROUP BY doc ORDER BY min(id) LIMIT ?",
+        (symbol, MAX_SYMBOL_PAGES + 1),
+    ).fetchall()
+    if not rows or len(rows) > MAX_SYMBOL_PAGES:
         return None, {}
-    return symbol, {doc: f"#{symbol}" for doc in docs if doc not in named_pages}
+    return symbol, {doc: f"#{anchor}" for doc, anchor, _ in rows if doc not in named_pages}
 
 
 def _member_home(con: sqlite3.Connection, member_list: int, member: str) -> tuple[int, str] | None:

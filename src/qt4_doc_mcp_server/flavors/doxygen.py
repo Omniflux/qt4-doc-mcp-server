@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from copy import copy
+import posixpath
 import re
 
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
@@ -118,6 +119,23 @@ class DoxygenFlavor(Flavor):
 
     def entity_name(self, title: str) -> str:
         return _NAME_SUFFIX_RE.sub("", title)
+
+    def symbols(
+        self, soup: BeautifulSoup, page_path: str, anchors: set[tuple[str, str]]
+    ) -> set[tuple[str, str]]:
+        """Doxygen anchors a symbol under a hash ('#a7098dd6...'); the page's
+        member summary links it by name: ``#define [LIB_EXPORT](#a7098dd6...)``.
+        Doxygen 1.7 links it with the page's file name before the hash."""
+        found: set[tuple[str, str]] = set()
+        for link in soup.select("table.memberdecls a[href]"):
+            page, _, anchor = str(link["href"]).partition("#")
+            if page:
+                page = posixpath.normpath(posixpath.join(posixpath.dirname(page_path), page))
+            if anchor and page in ("", page_path):
+                pair = (link.get_text(strip=True), anchor)
+                if pair in anchors:
+                    found.add(pair)
+        return found
 
     def tidy(self, root: Tag) -> None:
         """Code fragments become code blocks without line numbers, member
