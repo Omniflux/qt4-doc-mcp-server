@@ -77,6 +77,16 @@ ANCHORS_SCHEMA = (
 )
 ANCHORS_INDEX = "CREATE INDEX IF NOT EXISTS anchors_name_doc ON anchors (name, doc);"
 
+# Variables declared as instances of a documented class, as each page's
+# flavor tells (see Flavor.instances): the scripting global 'scene' is a
+# Scene.  page is the class page's Markdown path.
+INSTANCES_SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS instances ("
+    "id INTEGER PRIMARY KEY, name TEXT NOT NULL, class TEXT NOT NULL, page TEXT NOT NULL"
+    ");"
+)
+INSTANCES_INDEX = "CREATE INDEX IF NOT EXISTS instances_name ON instances (name);"
+
 # A one-word query naming an anchor on at most this many pages is taken as a
 # symbol those pages document: Qt documents global functions and macros such
 # as qobject_cast and Q_OBJECT on a class or header page, under an anchor
@@ -147,6 +157,11 @@ _TEMPLATE_ARGS_RE = re.compile(r"(?<!operator)<[^<>]*>")
 # operator's name ('operator()').
 _PARAMETER_LIST_RE = re.compile(r"(?<!operator)\(")
 _SPELLED_WORD_RE = re.compile(r"^[a-z][a-z0-9]*$")
+# A variable's member as code names it: 'scene.getNode', 'app->getInterface',
+# 'app::getInterface', 'scene getNode'.
+_INSTANCE_QUERY_RE = re.compile(
+    rf"\s*(\w+)\s*(?:\.|->|::|\s)\s*({_MEMBER_NAME})(?:\(\))?\s*"
+)
 # What separates words in a name (see _name_key).
 _NAME_SEPARATOR_RE = re.compile(r"[/,]|(?<!:):(?!:)")
 _NAME_DASHES = {"-", "\u2013", "\u2014"}
@@ -359,6 +374,7 @@ def build_index(
             cur.execute(FTS5_SCHEMA)
             cur.execute(META_SCHEMA)
             cur.execute(ANCHORS_SCHEMA)
+            cur.execute(INSTANCES_SCHEMA)
 
             # Store the schema and document-path format version.
             cur.execute(
@@ -434,6 +450,13 @@ def build_index(
                             if page is None
                         ],
                     )
+                    cur.executemany(
+                        "INSERT INTO instances (name, class, page) VALUES (?, ?, ?)",
+                        [
+                            (name, cls, html_to_markdown_path(page))
+                            for name, cls, page in sorted(flavor.instances(soup, path_rel))
+                        ],
+                    )
                     if kind == KIND_MEMBERS:
                         member_links.extend(
                             (doc, name, html_to_markdown_path(page), target)
@@ -463,6 +486,7 @@ def build_index(
                 ],
             )
             cur.execute(ANCHORS_INDEX)
+            cur.execute(INSTANCES_INDEX)
 
             # Optimize index for better query performance
             logger.info("Optimizing index...")
@@ -627,9 +651,10 @@ def _member_query(
     query is taken as written.  A two-word query of that shape ('QWidget
     setGeometry') counts only when the index documents the member for the
     class: an anchor on the class page or a link on its member list, not a
-    mention in body text, as in 'Qt event'.  So does a member spelled as
-    words ('QPainter draw text' names drawText).  Otherwise the result is
-    (None, {}, {}).
+    mention in body text, as in 'Qt event'.  So do a member spelled as words
+    ('QPainter draw text' names drawText) and a member of a variable
+    declared as a class instance ('scene.getNode', 'app->getInterface';
+    see _instance_members).  Otherwise the result is (None, {}, {}).
     """
     plain = query.replace('"', " ").strip()
     # Each flavor's names for the query and for it without a kind word too:
@@ -642,10 +667,18 @@ def _member_query(
             variants.extend(flavor.query_names(base))
     named_pairs = [named for named in map(class_and_member, variants) if named]
     first = named_pairs[0] if named_pairs else None
-    for named in dict.fromkeys(named_pairs + _spelled_members(plain)):
+    pairs = list(dict.fromkeys(named_pairs + _spelled_members(plain)))
+    for named in pairs:
         pages, inherited = _member_pages(con, *named)
         if pages:
             return named, pages, inherited
+    instance = _INSTANCE_QUERY_RE.fullmatch(plain)
+    if instance:
+        pairs.append(instance.groups())
+    for name, member in dict.fromkeys(pairs):
+        found = _instance_members(con, name, member)
+        if found[0]:
+            return found
     if first and "::" in query:
         return first, {}, {}
     return None, {}, {}
@@ -693,6 +726,28 @@ def _spelled_members(query: str) -> List[tuple[str, str]]:
         if cls[:1].isupper() and all(_SPELLED_WORD_RE.match(w) for w in rest):
             found.append((cls, rest[0] + "".join(w[:1].upper() + w[1:] for w in rest[1:])))
     return found
+
+
+def _instance_members(
+    con: sqlite3.Connection, name: str, member: str
+) -> tuple[tuple[str, str] | None, dict[int, str], dict[int, tuple[int, str]]]:
+    """Return _member_query's result for a member of a variable declared as
+    a class instance: the scripting global 'scene' is a Scene, so
+    'scene.getNode' names Scene::getNode on the page its declaration links
+    (the scripting class, not the C++ one of the same name)."""
+    rows = con.execute(
+        "SELECT class, page FROM instances WHERE name = ? ORDER BY id", (name,)
+    ).fetchall()
+    for cls, page in dict.fromkeys(rows):
+        doc = _doc_at(con, cls, page)
+        if doc is None:
+            continue
+        pages, inherited = _member_pages(con, cls, member)
+        home = inherited.get(doc)
+        keep = {d: f for d, f in pages.items() if d == doc or (home and d == home[0])}
+        if keep:
+            return (cls, member), keep, ({doc: home} if home else {})
+    return None, {}, {}
 
 
 def _fts_query_attempts(query: str, named: tuple[str, str] | None = None) -> List[str]:
@@ -801,16 +856,27 @@ def _member_pages(
         if fragment:
             pages.setdefault(doc, fragment)
             continue
-        member_list = con.execute(
-            "SELECT rowid FROM docs WHERE docs MATCH ? AND path = ?",
-            (in_title, _member_list_path(path)),
-        ).fetchone()
-        home = member_list and _member_home(con, member_list[0], member)
+        member_list = _doc_at(con, cls, _member_list_path(path))
+        home = member_list is not None and _member_home(con, member_list, member)
         if home:
             pages.setdefault(*home)
             if home[0] != doc:
                 inherited[doc] = home
     return pages, inherited
+
+
+def _doc_at(con: sqlite3.Connection, cls: str, path: str) -> int | None:
+    """Return the docs rowid of the page at path whose title names cls.
+
+    Paths are not full-text indexed; the title condition narrows the scan
+    to the class's pages (a member list's title names its class too).
+    """
+    terms = _TERM_RE.findall(cls)
+    row = terms and con.execute(
+        "SELECT rowid FROM docs WHERE docs MATCH ? AND path = ?",
+        (f"title : ({_quoted_terms_query(terms, 'AND')})", path),
+    ).fetchone()
+    return row[0] if row else None
 
 
 def _symbol_pages(

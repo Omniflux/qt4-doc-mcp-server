@@ -90,6 +90,12 @@ _NAME_SUFFIX_RE = re.compile(
 )
 
 
+# A class or struct reference page: 'class_scene.html', 'struct_ex_vec.html'.
+_CLASS_PAGE_RE = re.compile(r"^(?:class|struct)\w*\.html$")
+# A summary row declaring something other than a variable.
+_DECLARATION_KEYWORD_RE = re.compile(r"^(?:typedef|enum|class|struct|union|friend|using)\b")
+
+
 def _is_code_listing(page: BeautifulSoup) -> bool:
     """Whether most of a page's text is in code fragments."""
     contents = page.select_one("div.contents") or page.body
@@ -195,6 +201,40 @@ class DoxygenFlavor(Flavor):
                 pair = (link.get_text(strip=True), anchor)
                 if pair in anchors:
                     found.add(pair)
+        return found
+
+    def instances(self, soup: BeautifulSoup, page_path: str) -> set[tuple[str, str, str]]:
+        """A member summary row declaring a variable of a class type: the
+        scripting global ``Scene scene``, the C++ ``LIB_EXPORT App *
+        app``.  Its name links the page's own anchor, its type the class."""
+        found: set[tuple[str, str, str]] = set()
+        here = posixpath.dirname(page_path)
+        for row in soup.select("table.memberdecls tr"):
+            left, right = row.select_one("td.memItemLeft"), row.select_one("td.memItemRight")
+            if left is None or right is None:
+                continue
+            names = right.find_all("a", href=True)
+            name = names[0].get_text(strip=True) if len(names) == 1 else ""
+            if not re.fullmatch(r"\w+", name) or right.get_text(strip=True) != name:
+                continue
+            page, _, anchor = str(names[0]["href"]).partition("#")
+            if not anchor or (page and posixpath.normpath(posixpath.join(here, page)) != page_path):
+                continue
+            types = left.find_all("a", href=True)
+            if not types or _DECLARATION_KEYWORD_RE.match(left.get_text(" ", strip=True)):
+                continue
+            kind = types[-1]
+            href = str(kind["href"])
+            after = "".join(
+                s if isinstance(s, str) else s.get_text() for s in kind.next_siblings
+            )
+            if "#" in href or not _CLASS_PAGE_RE.match(posixpath.basename(href)):
+                continue
+            if not re.fullmatch(r"[\s*&]*(?:const)?[\s*&]*", after):
+                continue
+            found.add((
+                name, kind.get_text(strip=True), posixpath.normpath(posixpath.join(here, href)),
+            ))
         return found
 
     def tidy(self, root: Tag) -> None:

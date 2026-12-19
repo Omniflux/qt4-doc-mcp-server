@@ -253,6 +253,9 @@ These queries give the page documenting the member a `fragment`:
   change handler, `TextInput onTextChanged`; a dotted name as QML code writes
   it, `Component.onCompleted`, `Layout.fillWidth`; an enum value,
   `Text.WordWrap`, under the property listing it
+- A member of a variable declared as a class instance, on the class page
+  the declaration links: the scripting global's `scene.getNode`, the C++
+  `app->getInterface`
 - A one-word query naming a global function or macro: `qobject_cast`,
   `Q_OBJECT`
 

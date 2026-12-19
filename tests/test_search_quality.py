@@ -1669,6 +1669,67 @@ async def test_doxygen_symbol_query_finds_the_page_documenting_it(tmp_path: Path
     assert "Exports a symbol." not in read["markdown"]
 
 
+@pytest.mark.asyncio
+async def test_doxygen_instance_member_names_its_class_member(tmp_path: Path) -> None:
+    """A member of a variable declared as a class instance (a scripting
+    global 'Scene', the C++ 'exScene') is the member of the class its
+    declaration links, not of another class of the same name."""
+    root = tmp_path / "doxygen"
+    sdk = "Example SDK"
+
+    def scene(path: str, anchor: str) -> None:
+        _write(root, path, _doxygen_page(
+            sdk, "ExScene Class Reference", "ExScene Class Reference",
+            '<table class="memberdecls">' + _doxygen_decl("findNode", f"#{anchor}") + "</table>"
+            + _doxygen_member(anchor, "ExNode ExScene::findNode", "Finds a node."),
+        ))
+
+    scene("class_ex_scene.html", "c1")
+    scene("Script/class_ex_scene.html", "s1")
+
+    def declared(left: str, name: str, anchor: str, right_tail: str = "") -> str:
+        return (
+            f'<tr class="memitem:{anchor}"><td class="memItemLeft">{left}</td>'
+            f'<td class="memItemRight"><a class="el" href="#{anchor}">{name}</a>{right_tail}</td></tr>'
+        )
+
+    _write(root, "Script/class_global.html", _doxygen_page(
+        sdk, "Global Class Reference", "Global Class Reference",
+        '<table class="memberdecls">'
+        + declared('<a class="el" href="class_ex_scene.html">ExScene</a>&#160;', "Scene", "g1")
+        + declared('typedef <a class="el" href="class_ex_scene.html">ExScene</a>', "SceneType", "g2")
+        + declared('<a class="el" href="class_ex_scene.html">ExScene</a>', "makeScene", "g3", " ()")
+        + "</table>",
+    ))
+    _write(root, "exscene_8h.html", _doxygen_page(
+        sdk, "exscene.h File Reference", "exscene.h File Reference",
+        '<table class="memberdecls">'
+        + declared(
+            '<a class="el" href="exdefs_8h.html#a77">EX_EXPORT</a> '
+            '<a class="el" href="class_ex_scene.html">ExScene</a> *',
+            "exScene", "v1",
+        )
+        + "</table>",
+    ))
+    settings = Settings(qt_doc_base=root, preindex_docs=False, md_cache_size=4)
+    ensure_dirs(settings)
+    build_index(settings.index_db_path, root)
+    configure_from_settings(settings)
+
+    async def first(query: str) -> tuple[str, str | None]:
+        result = (await search_documentation(query=query))["results"][0]
+        return result["path"], result.get("fragment")
+
+    for query in ("Scene.findNode", "Scene findNode", "Scene::findNode()", "Scene find node"):
+        assert await first(query) == ("Script/class_ex_scene.md", "#s1"), query
+    for query in ("exScene->findNode", "exScene findNode"):
+        assert await first(query) == ("class_ex_scene.md", "#c1"), query
+    # A typedef and a function are no instances.
+    with closing(search_module._open_read_only(settings.index_db_path)) as con:
+        names = [n for (n,) in con.execute("SELECT name FROM instances ORDER BY name")]
+    assert names == ["Scene", "exScene"]
+
+
 @pytest.mark.parametrize(
     ("title", "body", "kind"),
     [

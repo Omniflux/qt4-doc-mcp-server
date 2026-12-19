@@ -74,6 +74,16 @@ class Flavor:
         """
         return set()
 
+    def instances(self, soup: BeautifulSoup, page_path: str) -> set[tuple[str, str, str]]:
+        """Return (name, class, class page) for the variables a page declares
+        as instances of a documented class.
+
+        page_path is the page's root-relative HTML path, and class page the
+        class's.  A query naming the variable's member ('scene.getNode')
+        names the class's (see search._instance_members).
+        """
+        return set()
+
     def entity_name(self, title: str) -> str:
         """Return a page title without the generator's page-type words."""
         return title

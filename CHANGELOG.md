@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   draw text` gives `qpainter.md#drawText` first, and `QWidget set window
   title` the member setWindowTitle, when the index documents that member
   for the class
+- A member of a variable declared as a class instance names the class's
+  member, on the class page its declaration links: if a scripting global
+  `scene` is a Scene, `scene.getNode` gives that Scene page's getNode (not
+  that of a C++ class of the same name), and `app->getInterface` App's. The
+  Doxygen flavor reads the declarations (`Scene scene`, `LIB_EXPORT App *
+  app`) from the pages
 - A QML member written as QML code writes it is found on its type's page:
   `Component.onCompleted` gives `#completed-signal`, `Layout.fillWidth`
   `#fillWidth-attached-prop`, and an enum value listed in a property's
