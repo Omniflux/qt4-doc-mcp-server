@@ -11,7 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   QWidget::resize(int w, int h)`) or add a kind word (`QObject destroyed
   signal`, `QWidget windowTitle property`); `QObject constructor` and
   `QObject destructor` name the constructor and destructor
-- Destructors are members: `QObject::~QObject` gives `#dtor.QObject`
+- Destructors are members: `QObject::~QObject` gives `#dtor.QObject`, and
+  Doxygen pages' `~Node` its anchor
 - A member may be spelled as words after or before its class: `QPainter
   draw text` gives `qpainter.md#drawText` first, and `QWidget set window
   title` the member setWindowTitle, when the index documents that member
@@ -33,8 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first, and `animation basics example` "Animation: Basics Example"
 - A search result for a class page that inherits the queried member names
   the page documenting it: `QPushButton clicked` gives `qpushbutton.md` with
-  `inherited_from: "qtwidgets/qabstractbutton.md#clicked"`, for Qt and QML
-  classes alike, even when `limit` or `scope` leaves that page out
+  `inherited_from: "qtwidgets/qabstractbutton.md#clicked"`, for Qt, QML and
+  Doxygen classes alike, even when `limit` or `scope` leaves that page out
 - A QML property change handler names its property: `TextInput
   onTextChanged` gives `#text-prop` (a documented `textChanged` signal is
   still found first)
