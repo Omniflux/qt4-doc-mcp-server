@@ -6,7 +6,14 @@ import re
 
 from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
-from .base import KIND_MEMBERS, KIND_MEMBER_INDEX, KIND_PAGE, KIND_SOURCE, Flavor
+from .base import (
+    KIND_FILE,
+    KIND_MEMBERS,
+    KIND_MEMBER_INDEX,
+    KIND_PAGE,
+    KIND_SOURCE,
+    Flavor,
+)
 
 # Navigation and chrome around div.contents, for a page without it: the
 # tabs or menu with the search box (#top, holding #titlearea, #main-nav and
@@ -26,6 +33,7 @@ _CHROME = (
 )
 
 _MEMBER_LIST_TITLE_RE = re.compile(r"\bMember List$", re.IGNORECASE)
+_FILE_TITLE_RE = re.compile(r"\sFile Reference$", re.IGNORECASE)
 _MEMBER_INDEX_RE = re.compile(r"^(functions|globals|namespacemembers)(_\w+)?$")
 
 # Doxygen 1.7 source listings: <a name="l00042"></a>00042 code...
@@ -33,10 +41,11 @@ _LINE_ANCHOR_RE = re.compile(r"^l\d+$")
 _LINE_NUMBER_RE = re.compile(r"^\d+ ")
 
 # Title suffixes stripped to obtain the documented entity's name:
-# "ExVec3 Struct Reference", "QList Class Template Reference".
+# "ExVec3 Struct Reference", "QList Class Template Reference",
+# "exvec.h File Reference".
 _NAME_SUFFIX_RE = re.compile(
-    r"\s+(?:Class|Struct|Union|Namespace|Interface|Protocol|Category|Module)"
-    r"(?:\s+Template)?(?:\s+Reference)?$",
+    r"\s+(?:(?:Class|Struct|Union|Namespace|Interface|Protocol|Category|Module)"
+    r"(?:\s+Template)?(?:\s+Reference)?|File\s+Reference)$",
     re.IGNORECASE,
 )
 
@@ -94,14 +103,17 @@ class DoxygenFlavor(Flavor):
 
     def page_kind(self, stem: str, title: str) -> str:
         """Doxygen emits "<class> Member List" pages, ``functions_*``,
-        ``globals_*`` and ``namespacemembers_*`` member indexes and
-        ``*_source`` file listings."""
+        ``globals_*`` and ``namespacemembers_*`` member indexes, ``*_source``
+        file listings and "<file> File Reference" pages (``*_8h``, or
+        ``a00012`` with SHORT_NAMES), which list a file's declarations."""
         if _MEMBER_LIST_TITLE_RE.search(title):
             return KIND_MEMBERS
         if _MEMBER_INDEX_RE.match(stem):
             return KIND_MEMBER_INDEX
         if stem.endswith("_source"):
             return KIND_SOURCE
+        if _FILE_TITLE_RE.search(title):
+            return KIND_FILE
         return KIND_PAGE
 
     def entity_name(self, title: str) -> str:

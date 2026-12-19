@@ -134,7 +134,7 @@ Full-text search across the active local Qt documentation set using SQLite FTS5.
 
 - **BM25 ranking** - Title matches weigh more than headings and body text
 - **Exact-name boost** - The page documenting exactly the queried class or topic ranks first
-- **Page-type demotion** - Member lists, obsolete/Qt 3 member pages, member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`) and source listings (Qt 4 example files, Doxygen file sources) rank below class references
+- **Page-type demotion** - Member lists, obsolete/Qt 3 member pages, member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`) and source listings (Qt 4 example files, Doxygen file sources) rank below class references, and Doxygen file references (`*_8h`) a little below them
 - **Safe plain queries** - Punctuation such as `C++` or `QTcpSocket::readyRead` never causes syntax errors
 - **Sections** - Each result names its top-level documentation directory; `scope` can restrict the search to one
 - **Context snippets** - Highlighted excerpts showing match context
@@ -165,7 +165,7 @@ Full-text search across the active local Qt documentation set using SQLite FTS5.
 | `title` | string | Page title |
 | `path` | string | Root-relative local documentation path |
 | `section` | string | Top-level directory of the page (`root` for pages at the documentation root), e.g. `qtcore` or `qtnetwork` |
-| `page_type` | string | `page`, `members`, `obsolete`, `compat`, `member-index` (Qt 4's All Functions, Doxygen `functions_*`/`globals_*`) or `source` |
+| `page_type` | string | `page`, `members`, `obsolete`, `compat`, `member-index` (Qt 4's All Functions, Doxygen `functions_*`/`globals_*`), `source` or `file` (a Doxygen file reference) |
 | `fragment` | string | Only for a member or symbol query (see **Member Queries** below): the member's anchor on the page documenting it, the class page or, for an inherited member, the base class page (e.g. `#setGeometry`, or `#geometry-prop` for a property access function). Pass it to `read_documentation` with `section_only=true` |
 | `inherited_from` | string | Only on a class page for a member query whose member the class inherits (`QPushButton clicked`): the path and fragment of the page documenting it, e.g. `qtwidgets/qabstractbutton.md#clicked`, as its member list links it. Pass it to `read_documentation` as `path` with `section_only=true`; that page is usually the next result, but may be cut by `limit` or `scope` |
 | `score` | float | Kind-weighted BM25 relevance score (higher = more relevant) |
@@ -271,7 +271,9 @@ A class page that inherits the member gets `inherited_from` instead.
 - Then by BM25 score with title > headings > body weighting, multiplied by a
   page-type factor that demotes member lists, obsolete/Qt 3 member pages,
   member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`)
-  and source listings (Qt 4 example files and Doxygen file sources)
+  and source listings (Qt 4 example files and Doxygen file sources), and,
+  less strongly, Doxygen file references (`*_8h`); a file name (`exvec.h`)
+  still finds its file reference first
 - `score` is that weighted value; exact-name matches have the best other
   result's score added, so `score` never increases down the list
 

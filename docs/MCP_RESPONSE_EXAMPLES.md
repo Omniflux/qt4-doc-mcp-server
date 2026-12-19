@@ -287,7 +287,7 @@ The tool returns a **dictionary** with the following fields:
     title: string;        // Page title
     path: string;         // Root-relative document path
     section: string;      // Top-level directory, or 'root'
-    page_type: string;    // page | members | obsolete | compat | member-index | source
+    page_type: string;    // page | members | obsolete | compat | member-index | source | file
     fragment?: string;    // Class::member, "Class member" and symbol queries: the anchor, on the page documenting it
     inherited_from?: string; // Class page inheriting a queried member: path#fragment of the page documenting it
     score: number;        // Weighted BM25 relevance score (higher = more relevant)

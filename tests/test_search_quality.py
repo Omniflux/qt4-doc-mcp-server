@@ -28,6 +28,7 @@ from qt4_doc_mcp_server.flavors import DOXYGEN, QT, detect
 from qt4_doc_mcp_server.search import (
     INDEX_FORMAT_VERSION,
     KIND_COMPAT,
+    KIND_FILE,
     KIND_MEMBER_INDEX,
     KIND_MEMBERS,
     KIND_OBSOLETE,
@@ -1379,6 +1380,16 @@ def doxygen_settings(tmp_path: Path) -> Settings:
             sdk, "Class Members", "Class Members",
             "<ul>" + "".join("<li>ExNode</li>" for _ in range(40)) + "</ul>",
         ),
+        "nodes.html": _doxygen_page(
+            sdk, "Working with Nodes", "Working with Nodes",
+            "<p>Scene graphs are built from ExNode objects: create an ExNode, "
+            "parent it, and walk the tree from ExNode to ExNode.</p>",
+        ),
+        "exnode_8h.html": _doxygen_page(
+            sdk, "exnode.h File Reference", "exnode.h File Reference",
+            "<p>ExNode ExNodeList ExNodeIterator</p>"
+            + "<p>class ExNode; typedef ExNode *ExNodePtr;</p>" * 10,
+        ),
         "exnode_8h_source.html": _doxygen_page(
             sdk, "exnode.h Source File", "exnode.h",
             "<pre>" + "class ExNode : public ExElement { ExNode(); };\n" * 20 + "</pre>",
@@ -1464,6 +1475,7 @@ def test_mixed_tree_pages_keep_their_own_rules(tmp_path: Path) -> None:
         (QT, "functions_e.md", "Class Members"),
         (QT, "exwindow_8h_source.md", "exwindow.h"),
         (QT, "class_ex_node_list.md", "ExNode Member List"),
+        (QT, "exwindow_8h.md", "exwindow.h File Reference"),
         (DOXYGEN, "qsettings-obsolete.md", "Obsolete Members for QSettings"),
         (DOXYGEN, "qsettings-qt3.md", "Qt 3 Support Members for QSettings"),
         (DOXYGEN, "client.md", "client.cpp Example File"),
@@ -1498,7 +1510,9 @@ def test_query_names_come_from_every_flavor() -> None:
         ("globals_func.md", "File Members", KIND_MEMBER_INDEX),
         ("namespacemembers.md", "Namespace Members", KIND_MEMBER_INDEX),
         ("exwindow_8h_source.md", "exwindow.h", KIND_SOURCE),
-        ("exwindow_8h.md", "exwindow.h File Reference", KIND_PAGE),
+        ("exwindow_8h.md", "exwindow.h File Reference", KIND_FILE),
+        ("a00012.md", "exwindow.h File Reference", KIND_FILE),
+        ("dir_0a1b.md", "src Directory Reference", KIND_PAGE),
     ],
 )
 def test_doxygen_page_kind(path: str, title: str, kind: str) -> None:
@@ -1513,6 +1527,8 @@ def test_doxygen_page_kind(path: str, title: str, kind: str) -> None:
         ("QList Class Template Reference", "qlist"),
         ("ExVec3 Struct Reference", "exvec3"),
         ("IUnknown Interface Reference", "iunknown"),
+        ("exvec.h File Reference", "exvec.h"),
+        ("Config File", "config file"),
     ],
 )
 def test_doxygen_page_name(title: str, name: str) -> None:
@@ -1534,3 +1550,21 @@ def test_doxygen_class_reference_outranks_member_lists(doxygen_settings: Setting
     paths = _paths(doxygen_settings.index_db_path, "ExNode", limit=3)
     assert set(paths[:2]) == {"class_ex_node.md", "script/class_ex_node.md"}
     assert "class_ex_bone_node-members.md" not in paths
+
+
+def test_doxygen_file_references_rank_below_class_references(
+    doxygen_settings: Settings,
+) -> None:
+    """A header's file reference, naming its classes often, ranks below pages about them."""
+    results = search(doxygen_settings.index_db_path, "ExNode", limit=20)
+    paths = [r.path for r in results]
+    assert {r.path: r.page_type for r in results}["exnode_8h.md"] == KIND_FILE
+    assert paths.index("class_ex_node.md") < paths.index("exnode_8h.md")
+    assert paths.index("nodes.md") < paths.index("exnode_8h.md")
+
+
+def test_doxygen_file_name_finds_its_file_reference(doxygen_settings: Settings) -> None:
+    """A file name finds the file's reference before its source listing."""
+    paths = _paths(doxygen_settings.index_db_path, "exnode.h")
+    assert paths[0] == "exnode_8h.md"
+    assert paths.index("exnode_8h.md") < paths.index("exnode_8h_source.md")

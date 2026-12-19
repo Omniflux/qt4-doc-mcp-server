@@ -9,6 +9,7 @@ from bs4 import BeautifulSoup
 
 from .base import (
     KIND_COMPAT,
+    KIND_FILE,
     KIND_MEMBER_INDEX,
     KIND_MEMBERS,
     KIND_OBSOLETE,
@@ -35,6 +36,7 @@ __all__ = [
     "DOXYGEN",
     "FLAVORS",
     "KIND_COMPAT",
+    "KIND_FILE",
     "KIND_MEMBER_INDEX",
     "KIND_MEMBERS",
     "KIND_OBSOLETE",

@@ -26,6 +26,7 @@ from .flavors import (
     FLAVORS,
     detect,
     KIND_COMPAT,
+    KIND_FILE,
     KIND_MEMBER_INDEX,
     KIND_MEMBERS,
     KIND_OBSOLETE,
@@ -99,14 +100,20 @@ BM25_WEIGHTS = (5.0, 2.0, 1.0)
 # Score multipliers per page kind.  BM25 scores are negative (lower is better),
 # so a factor below 1 moves a page down the ranking.  Member lists repeat the
 # class name once per member and so score highly on a bare class-name query;
-# example file listings repeat the classes they use.
+# example file listings repeat the classes they use, and file references
+# list every class and function a header declares.
 KIND_SCORE_FACTORS = {
     KIND_MEMBERS: 0.1,
     KIND_OBSOLETE: 0.1,
     KIND_COMPAT: 0.1,
     KIND_MEMBER_INDEX: 0.1,
     KIND_SOURCE: 0.3,
+    KIND_FILE: 0.5,
 }
+
+# Page kinds named for exact-name matches: a file reference names its file,
+# so 'exvec.h' finds it before the file's source listing.
+NAMED_KINDS = (KIND_PAGE, KIND_FILE)
 
 # A member name: a word, a QML grouped property ('anchors.fill'), a C++
 # operator ('operator+=', 'operator()', 'operator[]') or destructor
@@ -280,9 +287,10 @@ def _page_name(title: str, kind: str, flavor: Flavor) -> str:
     The flavor strips page-type words (see Flavor.entity_name), so "QObject
     Class Reference" and "QObject Class" both yield "qobject"; other pages
     use their full title.
-    Demoted page kinds get no name so they never receive the exact-name boost.
+    Other demoted page kinds than file references get no name, so they never
+    receive the exact-name boost.
     """
-    if kind != KIND_PAGE or not title:
+    if kind not in NAMED_KINDS or not title:
         return ""
     return _name_key(flavor.entity_name(title))
 

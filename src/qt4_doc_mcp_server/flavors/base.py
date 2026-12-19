@@ -19,6 +19,7 @@ KIND_OBSOLETE = "obsolete"        # Qt obsolete-member pages
 KIND_COMPAT = "compat"            # Qt 3 support member pages (-qt3)
 KIND_MEMBER_INDEX = "member-index"  # indexes of many classes' members
 KIND_SOURCE = "source"            # source file listings
+KIND_FILE = "file"                # file references (the declarations of a header)
 
 
 class Flavor:
