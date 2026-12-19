@@ -6,6 +6,7 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+from bs4 import BeautifulSoup
 from mcp.server.fastmcp.exceptions import ToolError
 
 import qt4_doc_mcp_server.config as config_module
@@ -23,6 +24,7 @@ from qt4_doc_mcp_server.config import (
     names_ignore_case,
     parse_exclude_dirs,
 )
+from qt4_doc_mcp_server.flavors import DOXYGEN, QT, detect
 from qt4_doc_mcp_server.search import (
     INDEX_FORMAT_VERSION,
     KIND_COMPAT,
@@ -33,6 +35,7 @@ from qt4_doc_mcp_server.search import (
     KIND_SOURCE,
     ROOT_SECTION,
     _exact_name_candidates,
+    _extract_text_content,
     _fts_query_attempts,
     _page_kind,
     _page_name,
@@ -43,7 +46,6 @@ from qt4_doc_mcp_server.search import (
     index_sections,
     search,
 )
-from qt4_doc_mcp_server.flavors import QT
 from qt4_doc_mcp_server.search_cli import search_cli_main
 from qt4_doc_mcp_server.tools import (
     configure_from_settings,
@@ -1328,3 +1330,207 @@ def test_warmup_reruns_when_excludes_change(
     assert markdown_cache_is_complete(settings)
     # An empty marker, as earlier versions wrote it, means nothing excluded.
     assert markdown_cache_complete_path(settings).read_text(encoding="utf-8") == ""
+
+
+# --- Doxygen documentation -----------------------------------------------
+
+
+def _doxygen_page(project: str, html_title: str, header_title: str, body: str) -> str:
+    """Return a Doxygen 1.9+ style page (title in div.headertitle)."""
+    return (
+        f"<html><head><title>{project}: {html_title}</title></head><body>"
+        '<div class="header"><div class="headertitle">'
+        f'<div class="title">{header_title}'
+        '<div class="ingroups"><a class="el" href="group_core.html">Core Classes</a></div>'
+        "</div></div></div>"
+        f'<div class="contents">{body}</div></body></html>'
+    )
+
+
+def _member_rows(owner: str, members: list[str]) -> str:
+    """Return a Doxygen member-list table naming owner once per member."""
+    rows = "".join(
+        f"<tr><td>{m}()</td><td>{owner}</td><td>virtual</td></tr>" for m in members
+    )
+    return f"<table>{rows}</table>"
+
+
+@pytest.fixture()
+def doxygen_settings(tmp_path: Path) -> Settings:
+    """A Doxygen tree (C++ API at the root, script/ API) with a freshly built index."""
+    root = tmp_path / "doxygen"
+    sdk, script = "Example SDK", "Example Scripting API"
+    members = [f"member{i}" for i in range(60)]
+    pages = {
+        "class_ex_node.html": _doxygen_page(
+            sdk, "ExNode Class Reference", "ExNode Class Reference",
+            "<p>The ExNode class is the base for scene nodes.</p>"
+            "<h2>Detailed Description</h2><p>Nodes form a tree.</p>",
+        ),
+        # Member lists name the class once per member; a subclass member
+        # list inherits every base-class member.
+        "class_ex_node-members.html": _doxygen_page(
+            sdk, "Member List", "ExNode Member List", _member_rows("ExNode", members)
+        ),
+        "class_ex_bone_node-members.html": _doxygen_page(
+            sdk, "Member List", "ExBoneNode Member List", _member_rows("ExNode", members)
+        ),
+        "functions_e.html": _doxygen_page(
+            sdk, "Class Members", "Class Members",
+            "<ul>" + "".join("<li>ExNode</li>" for _ in range(40)) + "</ul>",
+        ),
+        "exnode_8h_source.html": _doxygen_page(
+            sdk, "exnode.h Source File", "exnode.h",
+            "<pre>" + "class ExNode : public ExElement { ExNode(); };\n" * 20 + "</pre>",
+        ),
+        "script/class_ex_node.html": _doxygen_page(
+            script, "ExNode", "ExNode", "<p>Scripting interface for ExNode objects.</p>"
+        ),
+    }
+    for rel, html in pages.items():
+        _write(root, rel, html)
+    settings = Settings(qt_doc_base=root, preindex_docs=False, md_cache_size=4)
+    ensure_dirs(settings)
+    build_index(settings.index_db_path, root)
+    return settings
+
+
+def test_doxygen_titles_come_from_header(doxygen_settings: Settings) -> None:
+    """Doxygen titles come from div.headertitle, not the project <title>."""
+    results = {r.path: r for r in search(doxygen_settings.index_db_path, "ExNode", limit=20)}
+    assert results["class_ex_node.md"].title == "ExNode Class Reference"
+    assert results["class_ex_node-members.md"].title == "ExNode Member List"
+    assert results["script/class_ex_node.md"].title == "ExNode"
+
+
+def test_doxygen_17_h1_header_title() -> None:
+    """Doxygen 1.7 h1 header titles drop the embedded group label."""
+    html = (
+        "<html><head><title>SDK: ExNode Class Reference</title></head><body>"
+        '<div class="header"><div class="headertitle"><h1>ExNode Class Reference<br/>'
+        '<small>[<a class="el" href="g.html">Core Classes</a>]</small></h1></div></div>'
+        '<div class="contents"><p>Body.</p></div></body></html>'
+    )
+    title, _headings, body, flavor = _extract_text_content(html)
+    assert flavor is DOXYGEN
+    assert title == "ExNode Class Reference"
+    assert "Body." in body
+
+
+@pytest.mark.parametrize(
+    ("html", "flavor"),
+    [
+        (
+            '<html><head><meta name="generator" content="Doxygen 1.15.0"/>'
+            "<title>SDK: Files</title></head><body><p>x</p></body></html>",
+            DOXYGEN,
+        ),
+        (
+            # Doxygen 1.7 names itself only in the page's first comment.
+            "<html><head><title>SDK: File Index</title></head><body>"
+            "<!-- Generated by Doxygen 1.7.1 -->"
+            '<div class="contents"><p>x</p></div></body></html>',
+            DOXYGEN,
+        ),
+        (_qt_page("QObject Class Reference", "<!-- qobject.cpp --><p>x</p>"), QT),
+    ],
+)
+def test_flavor_detection(html: str, flavor) -> None:
+    """Each page's generator is detected from the page itself."""
+    assert detect(BeautifulSoup(html, "lxml")) is flavor
+
+
+def test_mixed_tree_pages_keep_their_own_rules(tmp_path: Path) -> None:
+    """A tree bundling Qt pages beside Doxygen pages classifies each by its own rules."""
+    root = tmp_path / "mixed"
+    _write(root, "functions_e.html", _doxygen_page(
+        "SDK", "Class Members", "Class Members", "<p>ExNode members.</p>"))
+    _write(root, "qt/functions_e.html", _qt_page("Functions E", "<p>ExNode functions.</p>"))
+    _write(root, "qt/qnode-obsolete.html", _qt_page(
+        "Obsolete Members for QNode", "<p>ExNode obsolete.</p>"))
+    db = tmp_path / "index.db"
+    build_index(db, root)
+    kinds = {r.path: r.page_type for r in search(db, "ExNode", limit=10)}
+    assert kinds == {
+        "functions_e.md": KIND_MEMBER_INDEX,
+        "qt/functions_e.md": KIND_PAGE,
+        "qt/qnode-obsolete.md": KIND_OBSOLETE,
+    }
+
+
+@pytest.mark.parametrize(
+    ("flavor", "path", "title"),
+    [
+        (QT, "functions_e.md", "Class Members"),
+        (QT, "exwindow_8h_source.md", "exwindow.h"),
+        (QT, "class_ex_node_list.md", "ExNode Member List"),
+        (DOXYGEN, "qsettings-obsolete.md", "Obsolete Members for QSettings"),
+        (DOXYGEN, "qsettings-qt3.md", "Qt 3 Support Members for QSettings"),
+        (DOXYGEN, "client.md", "client.cpp Example File"),
+        (DOXYGEN, "qobject_all.md", "List of All Members for QObject"),
+    ],
+)
+def test_page_kind_rules_stay_with_their_flavor(flavor, path: str, title: str) -> None:
+    """Qt page-kind rules do not apply to Doxygen pages, nor Doxygen's to Qt pages."""
+    assert _page_kind(path, title, flavor) == KIND_PAGE
+
+
+def test_entity_name_rules_stay_with_their_flavor() -> None:
+    """Each flavor strips only its own title suffixes."""
+    assert QT.entity_name("ExVec3 Struct Reference") == "ExVec3 Struct Reference"
+    assert DOXYGEN.entity_name("Item QML Type") == "Item QML Type"
+    assert DOXYGEN.entity_name("QML ListView Element") == "QML ListView Element"
+
+
+def test_query_names_come_from_every_flavor() -> None:
+    """A query, which has no flavor, matches either generator's titles by name."""
+    assert _exact_name_candidates("ExVec3 Struct") == ["exvec3 struct", "exvec3"]
+    assert _exact_name_candidates("QML Item") == ["qml item", "item"]
+
+
+@pytest.mark.parametrize(
+    ("path", "title", "kind"),
+    [
+        ("class_ex_node-members.md", "ExNode Member List", KIND_MEMBERS),
+        ("functions.md", "Class Members", KIND_MEMBER_INDEX),
+        ("functions_0x61.md", "Class Members", KIND_MEMBER_INDEX),
+        ("script/functions_eval_m.md", "Object Members", KIND_MEMBER_INDEX),
+        ("globals_func.md", "File Members", KIND_MEMBER_INDEX),
+        ("namespacemembers.md", "Namespace Members", KIND_MEMBER_INDEX),
+        ("exwindow_8h_source.md", "exwindow.h", KIND_SOURCE),
+        ("exwindow_8h.md", "exwindow.h File Reference", KIND_PAGE),
+    ],
+)
+def test_doxygen_page_kind(path: str, title: str, kind: str) -> None:
+    """Doxygen member lists, member indexes and source listings are classified."""
+    assert _page_kind(path, title, DOXYGEN) == kind
+
+
+@pytest.mark.parametrize(
+    ("title", "name"),
+    [
+        ("ExNode", "exnode"),
+        ("QList Class Template Reference", "qlist"),
+        ("ExVec3 Struct Reference", "exvec3"),
+        ("IUnknown Interface Reference", "iunknown"),
+    ],
+)
+def test_doxygen_page_name(title: str, name: str) -> None:
+    """Doxygen reference-page suffixes are stripped from entity names."""
+    assert _page_name(title, KIND_PAGE, DOXYGEN) == name
+
+
+def test_doxygen_page_types_in_results(doxygen_settings: Settings) -> None:
+    """Doxygen member indexes and source listings are reported and demoted."""
+    results = search(doxygen_settings.index_db_path, "ExNode", limit=20)
+    by_path = {r.path: r for r in results}
+    assert by_path["functions_e.md"].page_type == KIND_MEMBER_INDEX
+    assert by_path["exnode_8h_source.md"].page_type == KIND_SOURCE
+    assert results[0].path in ("class_ex_node.md", "script/class_ex_node.md")
+
+
+def test_doxygen_class_reference_outranks_member_lists(doxygen_settings: Settings) -> None:
+    """Doxygen class references outrank their own and subclass member lists."""
+    paths = _paths(doxygen_settings.index_db_path, "ExNode", limit=3)
+    assert set(paths[:2]) == {"class_ex_node.md", "script/class_ex_node.md"}
+    assert "class_ex_bone_node-members.md" not in paths

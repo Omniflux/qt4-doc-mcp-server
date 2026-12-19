@@ -20,7 +20,7 @@ Read and convert specific Qt documentation pages to Markdown format.
 - **Fragment extraction** - Extract specific sections using `#fragment` syntax (`#details`, `#public-functions`, etc.)
 - **Pagination** - Control output size with `start_index` and `max_length` parameters
 - **Normalized links** - Internal links converted to local Markdown paths; with `include_links`, also listed with root-relative paths
-- **GFDL attribution** - The Qt documentation's GFDL 1.3 notice, in `attribution`, not in the Markdown
+- **GFDL attribution** - Qt pages come with the Qt documentation's GFDL 1.3 notice in `attribution`, not in the Markdown; pages of other generators (Doxygen), whose license the server cannot know, have none
 - **Section-only mode** - Return just the requested fragment without full page context
 
 ### Parameters
@@ -42,7 +42,7 @@ Read and convert specific Qt documentation pages to Markdown format.
 | `path` | string | Normalized root-relative local document path |
 | `markdown` | string | Converted Markdown content |
 | `links` | array | Only with `include_links`: links in the returned `markdown`, each listed once. Local links use `text` and `path`; external links use `text` and `url` |
-| `attribution` | string | GFDL 1.3 license notice, returned beside the Markdown |
+| `attribution` | string | Only for Qt pages: the GFDL 1.3 notice, returned beside the Markdown |
 | `fragment` | string | Only when `section_only` read a different fragment from the one given: the anchor of the section returned |
 | `content_info` | object | Pagination metadata (only when truncated) |
 
@@ -134,7 +134,7 @@ Full-text search across the active local Qt documentation set using SQLite FTS5.
 
 - **BM25 ranking** - Title matches weigh more than headings and body text
 - **Exact-name boost** - The page documenting exactly the queried class or topic ranks first
-- **Page-type demotion** - Member lists, obsolete/Qt 3 member pages, Qt 4's All Functions index and Qt 4 example file listings rank below class references
+- **Page-type demotion** - Member lists, obsolete/Qt 3 member pages, member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`) and source listings (Qt 4 example files, Doxygen file sources) rank below class references
 - **Safe plain queries** - Punctuation such as `C++` or `QTcpSocket::readyRead` never causes syntax errors
 - **Sections** - Each result names its top-level documentation directory; `scope` can restrict the search to one
 - **Context snippets** - Highlighted excerpts showing match context
@@ -165,7 +165,7 @@ Full-text search across the active local Qt documentation set using SQLite FTS5.
 | `title` | string | Page title |
 | `path` | string | Root-relative local documentation path |
 | `section` | string | Top-level directory of the page (`root` for pages at the documentation root), e.g. `qtcore` or `qtnetwork` |
-| `page_type` | string | `page`, `members`, `obsolete`, `compat`, `member-index` (Qt 4's All Functions) or `source` |
+| `page_type` | string | `page`, `members`, `obsolete`, `compat`, `member-index` (Qt 4's All Functions, Doxygen `functions_*`/`globals_*`) or `source` |
 | `fragment` | string | Only for a member or symbol query (see **Member Queries** below): the member's anchor on the page documenting it, the class page or, for an inherited member, the base class page (e.g. `#setGeometry`, or `#geometry-prop` for a property access function). Pass it to `read_documentation` with `section_only=true` |
 | `inherited_from` | string | Only on a class page for a member query whose member the class inherits (`QPushButton clicked`): the path and fragment of the page documenting it, e.g. `qtwidgets/qabstractbutton.md#clicked`, as its member list links it. Pass it to `read_documentation` as `path` with `section_only=true`; that page is usually the next result, but may be cut by `limit` or `scope` |
 | `score` | float | Kind-weighted BM25 relevance score (higher = more relevant) |
@@ -270,7 +270,8 @@ A class page that inherits the member gets `inherited_from` instead.
   ignored (`qDebug` puts the qDebug() function before the QDebug class)
 - Then by BM25 score with title > headings > body weighting, multiplied by a
   page-type factor that demotes member lists, obsolete/Qt 3 member pages,
-  Qt 4's All Functions index and Qt 4 example file listings
+  member indexes (Qt 4 All Functions, Doxygen `functions_*`/`globals_*`)
+  and source listings (Qt 4 example files and Doxygen file sources)
 - `score` is that weighted value; exact-name matches have the best other
   result's score added, so `score` never increases down the list
 

@@ -86,7 +86,9 @@ _SYMBOL_QUERY_RE = re.compile(r"^(\w+)(?:\(\))?$")
 # indexed text or converted Markdown does: a rebuild also clears the Markdown
 # cache (see cli.build_index_main).
 # 2: section/kind/name columns and member anchors.
-INDEX_FORMAT_VERSION = "2"
+# 3: Doxygen documentation: page types, titles, anchors, page text and
+#     Markdown.
+INDEX_FORMAT_VERSION = "3"
 
 # Section label for pages stored directly under the documentation root.
 ROOT_SECTION = "root"
@@ -710,8 +712,9 @@ def _exact_name_candidates(query: str, named: tuple[str, str] | None = None) -> 
     For a query naming a class member, named is (class, member) (see
     _member_query) and the class name also counts, so the class reference
     page is preferred.  A query has no flavor, so each flavor gives the names
-    it may name (see Flavor.query_names): "QObject Class", "Item QML Type",
-    "QML Item Element" and "QML Item" match Qt pages by name.
+    it may name (see Flavor.query_names): "QObject Class", "Item QML Type"
+    and "QML Item Element" match Qt pages by name, as do "QML Item" and
+    "ExVec3 Struct" the Item QML type and a Doxygen struct reference.
     """
     plain = query.replace('"', " ").strip().removesuffix("()")
     candidates = [_name_key(plain)]
@@ -739,7 +742,10 @@ def _member_fragment(con: sqlite3.Connection, doc: int, member: str) -> str | No
 
 
 def _member_list_path(path: str) -> str:
-    """Return the path of a page's member list (``<page>-members``, as Qt names it)."""
+    """Return the path of a page's member list.
+
+    Qt and Doxygen both name it ``<page>-members``.
+    """
     page = PurePosixPath(path)
     return str(page.with_name(f"{page.stem}-members.md"))
 

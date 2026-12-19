@@ -132,12 +132,12 @@ Use descriptive branch names with prefixes:
 
 ### Documentation Generators
 Rules specific to one HTML documentation generator live in its own module in
-`src/qt4_doc_mcp_server/flavors/`: `qt.py` for qdoc (Qt 4, 5 and 6). That
-covers how a page is recognized, its chrome and title, page kinds, title
-suffixes and member sections. `convert.py` and `search.py` stay
-generator-neutral: they detect each page's flavor (`flavors.detect`) and ask
-it. To support a generator, add a flavor with its own tests. Don't add its
-cases to another flavor's selectors or regexes.
+`src/qt4_doc_mcp_server/flavors/`: `qt.py` for qdoc (Qt 4, 5 and 6) and
+`doxygen.py` for Doxygen. That covers how a page is recognized, its chrome
+and title, page kinds, title suffixes and member sections. `convert.py` and
+`search.py` stay generator-neutral: they detect each page's flavor
+(`flavors.detect`) and ask it. To support a generator, add a flavor with its
+own tests. Don't add its cases to another flavor's selectors or regexes.
 
 ### Code Quality Requirements
 ```python

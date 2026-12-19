@@ -36,7 +36,7 @@ The tool returns a **dictionary** with the following fields:
   title: string;           // Page title from <h1> or <title>
   path: string;            // Normalized root-relative document path
   markdown: string;        // Converted Markdown content
-  attribution: string;     // GFDL 1.3 license attribution
+  attribution?: string;    // Qt pages only: GFDL 1.3 license notice
   fragment?: string;       // section_only read another anchor for a missing member fragment
   links?: Array<           // Only with include_links: true
     | { text: string; path: string }  // Local doc link (may carry "#fragment")

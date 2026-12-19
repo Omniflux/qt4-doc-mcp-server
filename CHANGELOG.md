@@ -91,8 +91,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The index and the warmup marker record the list, so after a change
   `qt-doc-build-index`, `qt-doc-search` and startup with `PREINDEX_DOCS=true`
   rebuild the index, and warmup runs again
+- Support for Doxygen-generated documentation: page titles are indexed and
+  read from the page header (for example `Widget Member List`) instead of the
+  `Project: ...` `<title>`, Doxygen member indexes (`functions_*`,
+  `globals_*`, `namespacemembers_*`) and source listings are demoted, and
+  Doxygen reference titles (`Struct`, `Interface`, `Class Template`, ...)
+  count for exact-name matches. Each page is recognized as Doxygen or Qt on
+  its own, so a documentation set that bundles Qt's pages beside its own (as
+  some SDKs do) applies each generator's rules only to its pages. Doxygen
+  pages are read and indexed without their navigation tabs, search box
+  (`Loading... Searching... No Matches`) and footer, and a `section_only` read
+  of a Doxygen member returns that member's documentation, also on Doxygen 1.7
+  pages, whose members have no heading (it returned the page footer); an enum
+  value's fragment returns its enum. Doxygen pages come with no `attribution`:
+  their license is the documented project's, which the server cannot know. Qt
+  pages, also those a documentation set bundles, keep the GFDL notice
 
 ### Changed
+- Doxygen support changes what the search index holds: **the index format
+  version is now 3**, so existing indexes are reported as outdated; rebuild
+  them with `qt-doc-build-index`
 - Qt member summaries ("Public Functions", ...), property summaries and the
   "Header: / Inherits:" table read as lists instead of Markdown tables with
   an empty header row. The property summary, a list Qt splits into table

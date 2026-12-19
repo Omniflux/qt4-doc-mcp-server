@@ -16,12 +16,14 @@ from .base import (
     KIND_SOURCE,
     Flavor,
 )
+from .doxygen import DoxygenFlavor
 from .qt import QtFlavor
 
+DOXYGEN = DoxygenFlavor()
 QT = QtFlavor()
 
 # In detection order; Qt, the last, claims every page.
-FLAVORS: tuple[Flavor, ...] = (QT,)
+FLAVORS: tuple[Flavor, ...] = (DOXYGEN, QT)
 
 
 def detect(soup: BeautifulSoup) -> Flavor:
@@ -30,6 +32,7 @@ def detect(soup: BeautifulSoup) -> Flavor:
 
 
 __all__ = [
+    "DOXYGEN",
     "FLAVORS",
     "KIND_COMPAT",
     "KIND_MEMBER_INDEX",
