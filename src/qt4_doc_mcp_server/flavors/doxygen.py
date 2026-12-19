@@ -37,6 +37,18 @@ _MEMBER_LIST_TITLE_RE = re.compile(r"\bMember List$", re.IGNORECASE)
 _FILE_TITLE_RE = re.compile(r"\sFile Reference$", re.IGNORECASE)
 _MEMBER_INDEX_RE = re.compile(r"^(functions|globals|namespacemembers)(_\w+)?$")
 
+# Doxygen's built-in class diagram draws each class as a 24 px high box, one
+# row every 56 px: base classes above the class, derived classes below.
+_DIAGRAM_ROW = 56
+_DIAGRAM_BOX = 24
+# Text Doxygen writes naming a class's relatives: "Reimplemented in Derived::f()"
+# and "Reimplemented from Base::f()" paragraphs, and "Public Functions
+# inherited from Base" member-summary rows.  Documentation prose may say the
+# same words, and be wrong.
+_RELATION_RE = re.compile(
+    r"^\s*(?P<reimplemented>Reimplemented (?:in|from))\s*$|\binherited from\s*$"
+)
+
 # Doxygen 1.7 source listings: <a name="l00042"></a>00042 code...
 _LINE_ANCHOR_RE = re.compile(r"^l\d+$")
 _LINE_NUMBER_RE = re.compile(r"^\d+ ")
@@ -93,6 +105,7 @@ class DoxygenFlavor(Flavor):
                     el.decompose()
             main = soup.body or soup
         _remove_footer(main)
+        _rewrite_class_diagrams(main, soup)
         if member_list is not None and main.find("a", href=member_list["href"]) is None:
             link = soup.new_tag("p")
             link.append(member_list.extract())
@@ -346,6 +359,135 @@ def _move_contents(source: Tag, target: Tag) -> None:
             text.replace_with(text.replace("\xa0", " "))
     for child in list(source.contents):
         target.append(child)
+
+
+def _rewrite_class_diagrams(main: Tag, soup: BeautifulSoup) -> None:
+    """Replace inheritance diagrams with links to the classes in them.
+
+    The image is of no use in Markdown, and the classes are in its image map
+    only.  A built-in class diagram (see _diagram_sides) becomes "Inherits:"
+    and "Inherited by:" links; a Graphviz inheritance graph, or a built-in
+    diagram the page's text contradicts, one list in diagram order.  Other
+    diagrams (collaboration, include graphs) are left.  Done before links are
+    normalized, so the class links are too.
+    """
+    for image in main.select("div.dyncontent img[usemap]"):
+        name = str(image["usemap"]).lstrip("#")
+        image_map = main.find("map", attrs={"name": name}) or main.find("map", id=name)
+        boxes = _diagram_boxes(image_map) if image_map is not None else []
+        if not boxes:
+            continue
+        built_in = all(
+            top % _DIAGRAM_ROW == 0 and bottom - top == _DIAGRAM_BOX
+            for top, bottom, *_ in boxes
+        )
+        if built_in:
+            sides = _diagram_sides(boxes, main)
+        elif "__inherit__graph" in str(image.get("src", "")):
+            sides = None
+        else:
+            continue
+        if sides is None:
+            lists = [("Inheritance diagram", boxes)]
+        else:
+            lists = [("Inherits", sides[0]), ("Inherited by", sides[1])]
+        replacement = [_class_links(soup, label, row) for label, row in lists if row]
+        center = image.parent if _has_class(image.parent, "div", "center") else None
+        anchor = center or image
+        for el in replacement:
+            anchor.insert_before(el)
+        _remove_diagram_caption(image.find_parent("div", class_="dyncontent"))
+        if center is not None:
+            center.decompose()
+        else:
+            image.decompose()
+            image_map.decompose()
+
+
+def _diagram_boxes(image_map: Tag) -> list[tuple[int, int, int, str, str]]:
+    """Return an image map's linked boxes as (top, bottom, left, class, href)."""
+    boxes = []
+    for area in image_map.find_all("area", href=True):
+        name = str(area.get("alt", "")).strip()
+        try:
+            left, top, _right, bottom = (int(c) for c in str(area.get("coords", "")).split(","))
+        except ValueError:
+            continue
+        if name:
+            boxes.append((top, bottom, left, name, str(area["href"])))
+    return sorted(boxes)
+
+
+def _diagram_sides(
+    boxes: list[tuple[int, int, int, str, str]], main: Tag
+) -> tuple[list, list] | None:
+    """Return (base classes, derived classes) of a built-in class diagram.
+
+    The class's own box is the only one not linked, alone in its row: the
+    first row from the top with no linked box.  Rows above hold base
+    classes, rows below derived classes (many derived classes are stacked
+    in several rows, so rows are not levels).  None if the page's text
+    names a class on the wrong side ("Reimplemented in" a base class).
+    """
+    rows = {top // _DIAGRAM_ROW for top, *_ in boxes}
+    row = 0
+    while row in rows:
+        row += 1
+    above = [box for box in boxes if box[0] // _DIAGRAM_ROW < row]
+    below = [box for box in boxes if box[0] // _DIAGRAM_ROW > row]
+    ancestors, descendants = _related_classes(main)
+    if any(box[3] in descendants for box in above) or any(box[3] in ancestors for box in below):
+        return None
+    return above, below
+
+
+def _related_classes(main: Tag) -> tuple[set[str], set[str]]:
+    """Return (base classes, derived classes) the page's text names."""
+    ancestors: set[str] = set()
+    descendants: set[str] = set()
+    for text in main.find_all(string=_RELATION_RE):
+        relation = _RELATION_RE.search(text).group("reimplemented")
+        if relation is None and text.find_parent("tr", class_="inherit_header") is None:
+            continue
+        names = descendants if relation == "Reimplemented in" else ancestors
+        for sibling in text.next_siblings:
+            if isinstance(sibling, NavigableString):
+                if "." in sibling:
+                    break  # the end of the sentence
+                continue
+            if sibling.name != "a":
+                break
+            names.add(sibling.get_text(strip=True).split("::")[0])
+    return ancestors, descendants
+
+
+def _class_links(soup: BeautifulSoup, label: str, boxes: list) -> Tag:
+    """Return a paragraph "label: " with a link to each box's class."""
+    paragraph = soup.new_tag("p")
+    paragraph.append(label + ": ")
+    for index, (_top, _bottom, _left, name, href) in enumerate(boxes):
+        if index:
+            paragraph.append(", ")
+        link = soup.new_tag("a", href=href)
+        link.string = name
+        paragraph.append(link)
+    return paragraph
+
+
+def _remove_diagram_caption(content: Tag | None) -> None:
+    """Remove the "Inheritance diagram for X:" caption before a diagram.
+
+    Doxygen 1.8+ puts an empty div.dynsummary between them.
+    """
+    if content is None:
+        return
+    for sibling in content.find_previous_siblings():
+        if _has_class(sibling, "div", "dynsummary"):
+            sibling.decompose()
+            continue
+        if _has_class(sibling, "div", "dynheader"):
+            sibling.decompose()
+        return
 
 
 def _remove_footer(main: Tag) -> None:

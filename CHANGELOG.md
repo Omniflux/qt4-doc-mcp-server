@@ -117,10 +117,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page header there. Doxygen file references (`*_8h`, "<file> File
   Reference") are a page type of their own, `file`, and rank a little below
   class references, which they list (`Action` gave `action_8h` third); a file
-  name (`action.h`) still finds its file reference first. Doxygen pages come
-  with no `attribution`: their license is the documented project's, which the
-  server cannot know. Qt pages, also those a documentation set bundles, keep
-  the GFDL notice
+  name (`action.h`) still finds its file reference first. A Doxygen
+  inheritance diagram, whose classes were only in the image map, reads as
+  `Inherits:` and `Inherited by:` links to its classes instead of a caption
+  and an image link; the class's row in the built-in diagram is the first
+  without a linked box. A diagram the page's Doxygen text contradicts, or a
+  Graphviz inheritance graph, reads as one list in diagram order. Doxygen
+  pages come with no `attribution`: their license is the documented project's,
+  which the server cannot know. Qt pages, also those a documentation set
+  bundles, keep the GFDL notice
 
 ### Changed
 - Doxygen support changes what the search index holds: **the index format

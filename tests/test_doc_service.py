@@ -829,7 +829,13 @@ DOXYGEN_17_PAGE = """<html><head><title>Example SDK: ExNode Class Reference</tit
 <p>Base class of scene nodes.</p>
 <div class="dynheader">Inheritance diagram for ExNode:</div>
 <div class="dyncontent">
- <div class="center"><img src="class_ex_node.png" alt=""/></div>
+ <div class="center"><img src="class_ex_node.png" usemap="#ExNode_map" alt=""/>
+  <map id="ExNode_map" name="ExNode_map">
+<area href="class_ex_object.html" alt="ExObject" shape="rect" coords="55,0,155,24"/>
+<area href="class_ex_bone_node.html" alt="ExBoneNode" shape="rect" coords="0,112,100,136"/>
+<area href="class_ex_light_node.html" alt="ExLightNode" shape="rect" coords="110,112,210,136"/>
+</map>
+</div>
 <p><a href="class_ex_node-members.html">List of all members.</a></p>
 <table class="memberdecls">
 <tr><td colspan="2"><h2><a name="pub-methods"></a>Public Functions</h2></td></tr>
@@ -892,6 +898,17 @@ DOXYGEN_115_PAGE = """<html><head><meta name="generator" content="Doxygen 1.15.0
 <div class="headertitle"><div class="title">ExVec Class Reference</div></div></div>
 <div class="contents">
 <p>A three-component vector.</p>
+<div id="dynsection-0" class="dynheader closed"><span class="dynarrow"></span>Inheritance diagram for ExVec:</div>
+<div id="dynsection-0-summary" class="dynsummary" style="display:block;">
+</div>
+<div id="dynsection-0-content" class="dyncontent" style="display:none;">
+ <div class="center">
+  <img src="class_ex_vec.png" usemap="#ExVec_map" alt=""/>
+  <map id="ExVec_map" name="ExVec_map">
+<area href="class_ex_vec3f.html" alt="ExVec3f" shape="rect" coords="0,56,100,80"/>
+<area target="_parent" href="https://example.invalid/exvec4.html" alt="ExVec4" shape="rect" coords="110,56,210,80"/>
+</map>
+</div></div>
 <table class="memberdecls">
 <tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
 Public Functions</h2></td></tr>
@@ -1108,3 +1125,87 @@ def test_doxygen_member_list_link_is_kept(doxygen_read_settings: Settings) -> No
     assert any(link.get("path") == "class_ex_vec-members.md" for link in new.links)
     old = get_markdown_for_path("class_ex_node.md", doxygen_read_settings, None)
     assert old.markdown.count("class_ex_node-members.md") == 1
+
+
+
+def test_doxygen_inheritance_diagram_reads_as_class_links(
+    doxygen_read_settings: Settings,
+) -> None:
+    """An inheritance diagram reads as links to its base and derived classes."""
+    old = get_markdown_for_path("class_ex_node.md", doxygen_read_settings, None)
+    assert "Inherits: [ExObject](class_ex_object.md)" in old.markdown
+    assert (
+        "Inherited by: [ExBoneNode](class_ex_bone_node.md), "
+        "[ExLightNode](class_ex_light_node.md)" in old.markdown
+    )
+    assert any(link.get("path") == "class_ex_bone_node.md" for link in old.links)
+    new = get_markdown_for_path("class_ex_vec.md", doxygen_read_settings, None)
+    assert (
+        "Inherited by: [ExVec3f](class_ex_vec3f.md), "
+        "[ExVec4](https://example.invalid/exvec4.html)" in new.markdown
+    )
+    assert "Inherits:" not in new.markdown
+    for doc in (old, new):
+        assert "Inheritance diagram for" not in doc.markdown
+        assert ".png" not in doc.markdown
+
+
+def _diagram_page(areas: str, text: str = "", src: str = "class_ex_node.png") -> str:
+    """Return a Doxygen 1.15 page with one diagram of the given image map areas."""
+    return (
+        '<html><head><meta name="generator" content="Doxygen 1.15.0"/></head><body>'
+        '<div class="contents"><div class="dynheader">Inheritance diagram for ExNode:</div>'
+        f'<div class="dyncontent"><div class="center"><img src="{src}" usemap="#m" alt=""/>'
+        f'<map id="m" name="m">{areas}</map></div></div>{text}</div></body></html>'
+    )
+
+
+def _page_markdown(html: str) -> str:
+    from qt4_doc_mcp_server.convert import extract_main, normalize_links, to_markdown
+
+    _soup, main, _title, flavor = extract_main(html)
+    normalize_links(main, "class_ex_node.html")
+    return to_markdown(main, flavor)
+
+
+_DIAGRAM_AREAS = (
+    '<area href="class_ex_object.html" alt="ExObject" coords="0,0,100,24"/>'
+    '<area href="class_ex_bone_node.html" alt="ExBoneNode" coords="0,112,100,136"/>'
+)
+
+
+def test_doxygen_diagram_contradicted_by_the_page_is_one_list() -> None:
+    """A diagram split the page's Doxygen text contradicts reads as one list."""
+    markdown = _page_markdown(_diagram_page(
+        _DIAGRAM_AREAS,
+        '<p>Reimplemented in <a class="el" href="class_ex_object.html#a1">ExObject::f()</a>.</p>',
+    ))
+    assert (
+        "Inheritance diagram: [ExObject](class_ex_object.md), "
+        "[ExBoneNode](class_ex_bone_node.md)" in markdown
+    )
+    assert "Inherits:" not in markdown
+
+
+def test_doxygen_diagram_ignores_relations_in_prose() -> None:
+    """Documentation prose saying "Reimplemented from" does not count against a split."""
+    markdown = _page_markdown(_diagram_page(
+        _DIAGRAM_AREAS,
+        '<p>Reads a file. Reimplemented from <a class="el" href="class_ex_bone_node.html">'
+        "ExBoneNode</a>.</p>",
+    ))
+    assert "Inherits: [ExObject](class_ex_object.md)" in markdown
+    assert "Inherited by: [ExBoneNode](class_ex_bone_node.md)" in markdown
+
+
+def test_doxygen_graphviz_diagrams() -> None:
+    """A Graphviz inheritance graph reads as one list; other graphs are left."""
+    areas = (
+        '<area href="class_ex_object.html" alt="ExObject" coords="5,7,93,33"/>'
+        '<area href="class_ex_bone_node.html" alt="ExBoneNode" coords="5,81,93,107"/>'
+    )
+    inherit = _page_markdown(_diagram_page(areas, src="class_ex_node__inherit__graph.png"))
+    assert "Inheritance diagram: [ExObject](class_ex_object.md)" in inherit
+    collaboration = _page_markdown(_diagram_page(areas, src="class_ex_node__coll__graph.png"))
+    assert "Inheritance diagram" in collaboration  # the caption is kept
+    assert "class_ex_node__coll__graph.png" in collaboration
