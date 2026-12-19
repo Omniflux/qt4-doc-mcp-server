@@ -35,6 +35,10 @@ _CHROME = (
 
 _MEMBER_LIST_TITLE_RE = re.compile(r"\bMember List$", re.IGNORECASE)
 _FILE_TITLE_RE = re.compile(r"\sFile Reference$", re.IGNORECASE)
+# A file name as a page title ("pluginmain.cpp", "CMakeLists.txt"), and the
+# least share of a page's text in code fragments for it to be a listing.
+_LISTING_TITLE_RE = re.compile(r"^[\w.+-]+\.\w{1,4}$")
+_LISTING_CODE_SHARE = 0.5
 _MEMBER_INDEX_RE = re.compile(r"^(functions|globals|namespacemembers)(_\w+)?$")
 
 # Doxygen's built-in class diagram draws each class as a 24 px high box, one
@@ -71,6 +75,20 @@ _NAME_SUFFIX_RE = re.compile(
     r"(?:\s+Template)?(?:\s+Reference)?|File\s+Reference)$",
     re.IGNORECASE,
 )
+
+
+def _is_code_listing(page: BeautifulSoup) -> bool:
+    """Whether most of a page's text is in code fragments."""
+    contents = page.select_one("div.contents") or page.body
+    if contents is None:
+        return False
+    total = len(contents.get_text(" ", strip=True))
+    code = sum(
+        len(fragment.get_text(" ", strip=True))
+        for fragment in contents.select("div.fragment")
+        if fragment.find_parent("div", class_="fragment") is None
+    )
+    return total > 0 and code >= _LISTING_CODE_SHARE * total
 
 
 def _has_class(el: Tag | None, name: str, cls: str) -> bool:
@@ -125,11 +143,15 @@ class DoxygenFlavor(Flavor):
             title = title_el.get_text(strip=True) if title_el else ""
         return main, title
 
-    def page_kind(self, stem: str, title: str) -> str:
+    def page_kind(self, stem: str, title: str, page: BeautifulSoup | None = None) -> str:
         """Doxygen emits "<class> Member List" pages, ``functions_*``,
         ``globals_*`` and ``namespacemembers_*`` member indexes, ``*_source``
         file listings and "<file> File Reference" pages (``*_8h``, or
-        ``a00012`` with SHORT_NAMES), which list a file's declarations."""
+        ``a00012`` with SHORT_NAMES), which list a file's declarations.
+
+        An example or included file (``\\example``, or a ``\\page`` holding an
+        ``\\include``) is a page titled with the file's name that is mostly
+        its code listing: a source page too."""
         if _MEMBER_LIST_TITLE_RE.search(title):
             return KIND_MEMBERS
         if _MEMBER_INDEX_RE.match(stem):
@@ -138,6 +160,8 @@ class DoxygenFlavor(Flavor):
             return KIND_SOURCE
         if _FILE_TITLE_RE.search(title):
             return KIND_FILE
+        if page is not None and _LISTING_TITLE_RE.match(title) and _is_code_listing(page):
+            return KIND_SOURCE
         return KIND_PAGE
 
     def entity_name(self, title: str) -> str:

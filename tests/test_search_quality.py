@@ -1655,12 +1655,47 @@ async def test_doxygen_symbol_query_finds_the_page_documenting_it(tmp_path: Path
         "double <b>exMax</b> double <b>exMax</b> The larger of two doubles."
     )
     assert any(r["context"].startswith("…") for r in results[1:])
+    # The example listing ranks below the guide page and is a source page.
+    results = (await search_documentation(query="EX_EXPORT"))["results"]
+    kinds = {r["path"]: r["page_type"] for r in results}
+    paths = [r["path"] for r in results]
+    assert kinds["ex_pluginmain_cpp.md"] == "source"
+    assert paths.index("exporting.md") < paths.index("ex_pluginmain_cpp.md")
     assert {fragment for _path, fragment in await found("size")} == {None}
     # The fragment reads the symbol, with its overloads.
     read = await read_documentation("exdefs_8h.md", fragment="#a81", section_only=True)
     assert "The larger of two ints." in read["markdown"]
     assert "The larger of two doubles." in read["markdown"]
     assert "Exports a symbol." not in read["markdown"]
+
+
+@pytest.mark.parametrize(
+    ("title", "body", "kind"),
+    [
+        # A file's listing: \\example, or a \\page holding an \\include.
+        ("pluginmain.cpp", '<div class="fragment">' + '<div class="line">int x;</div>' * 20 + "</div>", KIND_SOURCE),
+        ("CMakeLists.txt", '<div class="fragment"><pre class="fragment">project(ex)\nadd_library(ex)</pre></div>', KIND_SOURCE),
+        # A file-named page that is mostly prose, or a code-heavy page that is
+        # not named after a file, stays a page.
+        ("notes.txt", "<p>" + "Words about the notes file. " * 20 + '</p><div class="fragment">x</div>', KIND_PAGE),
+        ('Script "Frame Camera" sample', '<div class="fragment">' + '<div class="line">frame();</div>' * 20 + "</div>", KIND_PAGE),
+    ],
+)
+def test_doxygen_code_listing_is_a_source_page(title: str, body: str, kind: str) -> None:
+    """A Doxygen page titled with a file name and mostly code is a source page."""
+    soup = BeautifulSoup(_doxygen_page("Example SDK", title, title, body), "lxml")
+    title, _headings, _body, flavor = _extract_text_content(soup, DOXYGEN)
+    assert _page_kind("listing.md", title, flavor, soup) == kind
+
+
+def test_code_listing_rule_stays_with_doxygen() -> None:
+    """A Qt page titled with a file name stays a page however much code it has."""
+    html = (
+        '<html><head><title>main.cpp</title></head><body><div class="content mainContent">'
+        "<h1>main.cpp</h1><pre>" + "int x;\n" * 40 + "</pre></div></body></html>"
+    )
+    soup = BeautifulSoup(html, "lxml")
+    assert _page_kind("main.md", "main.cpp", QT, soup) == KIND_PAGE
 
 
 def test_symbol_rules_stay_with_their_flavor() -> None:

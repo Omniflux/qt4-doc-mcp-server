@@ -89,7 +89,7 @@ class QtFlavor(Flavor):
         title = title_el.get_text(strip=True) if title_el else ""
         return main, title
 
-    def page_kind(self, stem: str, title: str) -> str:
+    def page_kind(self, stem: str, title: str, page: BeautifulSoup | None = None) -> str:
         """Qt emits "List of All Members", ``-obsolete`` and Qt 3 support
         (``-qt3``) pages; Qt 4 indexes every function on an "All Functions"
         page and lists each example source file on a "<file> Example File"

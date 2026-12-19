@@ -42,8 +42,9 @@ class Flavor:
         """
         raise NotImplementedError
 
-    def page_kind(self, stem: str, title: str) -> str:
-        """Classify a page by its file stem and title.
+    def page_kind(self, stem: str, title: str, page: BeautifulSoup | None = None) -> str:
+        """Classify a page by its file stem, title and, if given, the parsed
+        page (as parse left it).
 
         Member lists named ``<page>-members`` are classified before this is
         asked, as every supported generator names them so.

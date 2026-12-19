@@ -257,8 +257,11 @@ def _page_section(document_path: str) -> str:
     return parts[0] if len(parts) > 1 else ROOT_SECTION
 
 
-def _page_kind(document_path: str, title: str, flavor: Flavor) -> str:
-    """Classify a page by its flavor's file-naming and title conventions.
+def _page_kind(
+    document_path: str, title: str, flavor: Flavor, page: BeautifulSoup | None = None
+) -> str:
+    """Classify a page by its flavor's file-naming and title conventions
+    and, if given, its parsed page.
 
     Every supported generator names a page's member list ``<page>-members``;
     the rest is the flavor's (see Flavor.page_kind).
@@ -266,7 +269,7 @@ def _page_kind(document_path: str, title: str, flavor: Flavor) -> str:
     stem = PurePosixPath(document_path).stem
     if stem.endswith("-members"):
         return KIND_MEMBERS
-    return flavor.page_kind(stem, title)
+    return flavor.page_kind(stem, title, page)
 
 
 def _name_key(text: str) -> str:
@@ -408,7 +411,7 @@ def build_index(
                     # root-relative source HTML path.
                     document_path = html_to_markdown_path(path_rel)
                     section = _page_section(document_path)
-                    kind = _page_kind(document_path, title, flavor)
+                    kind = _page_kind(document_path, title, flavor, soup)
                     cur.execute(
                         "INSERT INTO docs "
                         "(title, headings, body, path, section, kind, name) "

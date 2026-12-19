@@ -117,8 +117,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   lists too, one item per name with its direction (`*(in)*`) and description,
   and so do enum value tables, one item per value. Returns, Since and See also
   read as a bold title and a list of their entries instead of definition
-  lists, a See also of comma-separated links one item per link. A class page
-  of Doxygen 1.8+ keeps its "List of all members" link, which is in the page
+  lists, a See also of comma-separated links one item per link. A Doxygen
+  example or included file listing (a page titled with a file name, such as
+  `pluginmain.cpp`, that is mostly code) is a source page, ranked below
+  reference and guide pages that mention the same names. A class page of
+  Doxygen 1.8+ keeps its "List of all members" link, which is in the page
   header there. Doxygen file references (`*_8h`, "<file> File Reference") are
   a page type of their own, `file`, and rank a little below class references,
   which they list (`Action` gave `action_8h` third); a file name (`action.h`)
