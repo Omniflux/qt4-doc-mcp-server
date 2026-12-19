@@ -221,6 +221,9 @@ def slice_fragment(soup, root, fragment: str | None, section_only: bool, flavor:
 PREVIEW_HTML_CHARS = 8192
 PREVIEW_LEAD_CHARS = 512
 _OPENING_TAG_RE = re.compile(r"<[A-Za-z]")
+# How far before an anchor fragment_preview looks for a table enclosing it.
+PREVIEW_TABLE_CHARS = 65536
+_TABLE_TAG_RE = re.compile(r"<(/?)table\b", re.IGNORECASE)
 PREVIEW_CHARS = 200
 _PREVIEW_HEAD_CHARS = 8192
 
@@ -233,8 +236,10 @@ def fragment_preview(html: str, fragment: str, terms: List[str]) -> str | None:
     another member.  Only the HTML around the anchor is parsed, so a
     preview of a large class page takes milliseconds; the page's flavor,
     detected from its head, parses and tidies it as it would the page (no
-    footer).  Whole words matching terms are marked <b>...</b>, as in search
-    snippets, and a cut preview ends in '…'.
+    footer; Doxygen signature tables read as one line).  A fragment naming
+    a later overload previews from that overload, not from an earlier one
+    before the anchor.  Whole words matching terms are
+    marked <b>...</b>, as in search snippets, and a cut preview ends in '…'.
     """
     name = re.escape(fragment.lstrip("#"))
     # In the body only, and only a whole id or name attribute: the head's
@@ -248,12 +253,16 @@ def fragment_preview(html: str, fragment: str, terms: List[str]) -> str | None:
         return None
     flavor = detect(BeautifulSoup(html[:_PREVIEW_HEAD_CHARS], "lxml"))
     # The piece starts a little before the anchor, so the heading an anchor
-    # sits in (Qt's <h3><a name=...>) is whole, and at an opening tag, as
-    # lxml reads input that begins with an end tag ("</h3>...") as an empty
-    # document.  Slicing the member's section, as section_only reads it,
-    # drops what comes before it and stops the preview before the next
-    # member.
-    lead = max(0, found.start() - PREVIEW_LEAD_CHARS)
+    # sits in (Qt's <h3><a name=...>) is whole, or at the table it sits in
+    # (a Doxygen enum value's row: lxml drops rows without their table),
+    # and at an opening tag, as lxml reads input that begins with an end tag
+    # ("</h3>...") as an empty document.  Slicing the member's section, as
+    # section_only reads it, drops what comes before it and stops the
+    # preview before the next member.
+    lead = min(
+        max(0, found.start() - PREVIEW_LEAD_CHARS),
+        _enclosing_table_start(html, found.start()),
+    )
     # The anchor's own tag opens at found.start() ('<h3 id=...'), when
     # nothing opens in the lead (a long comment before a Qt 6 heading).
     opening = _OPENING_TAG_RE.search(html, lead, found.start() + 2)
@@ -262,9 +271,24 @@ def fragment_preview(html: str, fragment: str, terms: List[str]) -> str | None:
     # The flavor drops what it drops from a whole page (a footer after the
     # last member); the piece has no title to read.
     root, _title = flavor.parse(piece)
+    frag = fragment.lstrip("#")
+    target = root.find(id=frag) or root.find(attrs={"name": frag})
+    # A section holding several overloads (Doxygen) starts with the first,
+    # which the lead may take in; an anchor before the section's nodes, not
+    # inside one, starts its own overload, so what precedes it goes.
+    after = {id(el) for el in target.find_all_next()} if target else set()
+    holders = {id(target), *(id(el) for el in target.parents)} if target else set()
     root = slice_fragment(piece, root, fragment, True, flavor)
     if root is None:
         return None
+    nodes = [node for node in root.contents if isinstance(node, Tag)]
+    if any(id(node) in after for node in nodes) and not any(
+        id(node) in holders for node in nodes
+    ):
+        for node in nodes:
+            if id(node) in after:
+                break
+            node.extract()
     flavor.tidy(root)
     text = " ".join(root.get_text(" ", strip=True).split())
     if not text:
@@ -279,6 +303,19 @@ def fragment_preview(html: str, fragment: str, terms: List[str]) -> str | None:
         text = pattern.sub(r"<b>\1</b>", text)
     return text
 
+
+def _enclosing_table_start(html: str, position: int) -> int:
+    """Return where the innermost table enclosing position opens, if it opens
+    within PREVIEW_TABLE_CHARS before it; otherwise position."""
+    window = max(0, position - PREVIEW_TABLE_CHARS)
+    opened: list[int] = []
+    for tag in _TABLE_TAG_RE.finditer(html, window, position):
+        if tag.group(1):
+            if opened:
+                opened.pop()
+        else:
+            opened.append(tag.start())
+    return opened[-1] if opened else position
 
 
 def _heading_section(target: Tag, frag: str, flavor: Flavor) -> list[PageElement]:

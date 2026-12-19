@@ -1610,6 +1610,16 @@ async def test_doxygen_symbol_query_finds_the_page_documenting_it(tmp_path: Path
         + _doxygen_decl("exClamp", "exutil_8h.html#b5") + "</table>"
         + _doxygen_member("b5", "int exClamp", "Clamps a value."),
     ))
+    # An example file's listing (Doxygen \\example or \\include) is a source page.
+    _write(root, "ex_pluginmain_cpp.html", _doxygen_page(
+        sdk, "pluginmain.cpp", "pluginmain.cpp",
+        "<p>Source: samples</p><div class=\"fragment\">"
+        + "".join(
+            f'<div class="line">EX_EXPORT void exPlugin{i}(); // EX_EXPORT EX_EXPORT</div>'
+            for i in range(12)
+        )
+        + "</div>",
+    ))
     _write(root, "exporting.html", _doxygen_page(
         sdk, "Exporting", "Exporting",
         "<p>Mark exported classes with EX_EXPORT; EX_EXPORT expands per compiler, "
@@ -1637,6 +1647,14 @@ async def test_doxygen_symbol_query_finds_the_page_documenting_it(tmp_path: Path
     # Overloads on one page count once; the first one's anchor is given.
     assert (await found("exMax"))[0] == ("exdefs_8h.md", "#a81")
     assert (await found("exClamp()"))[0] == ("exutil_8h.md", "#b5")
+    # A result with a fragment previews that member, not the page's best
+    # match; a result without one keeps its search snippet.
+    results = (await search_documentation(query="exMax"))["results"]
+    assert results[0]["context"] == (
+        "int <b>exMax</b> int <b>exMax</b> The larger of two ints. "
+        "double <b>exMax</b> double <b>exMax</b> The larger of two doubles."
+    )
+    assert any(r["context"].startswith("…") for r in results[1:])
     assert {fragment for _path, fragment in await found("size")} == {None}
     # The fragment reads the symbol, with its overloads.
     read = await read_documentation("exdefs_8h.md", fragment="#a81", section_only=True)

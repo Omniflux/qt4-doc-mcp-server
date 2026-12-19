@@ -1213,6 +1213,75 @@ def test_doxygen_member_list_link_is_kept(doxygen_read_settings: Settings) -> No
     assert old.markdown.count("class_ex_node-members.md") == 1
 
 
+def test_fragment_preview_of_a_later_overload() -> None:
+    """A later overload previews from its own title, not the first overload's,
+    which the part of the page read before the anchor takes in; a section
+    read still has both."""
+    from qt4_doc_mcp_server.convert import fragment_preview
+
+    def overload(anchor: str, n: int, params: str, text: str) -> str:
+        return (
+            f'<a id="{anchor}" name="{anchor}"></a>'
+            f'<h2 class="memtitle">scale <span class="overload">[{n}/2]</span></h2>'
+            '<div class="memitem"><div class="memproto"><table class="memname"><tr>'
+            f'<td class="memname">void ExVec::scale</td><td>(</td><td class="paramtype">{params}</td>'
+            '<td>)</td></tr></table></div>'
+            f'<div class="memdoc"><p>{text}</p></div></div>'
+        )
+
+    page = (
+        '<html><head><meta name="generator" content="Doxygen 1.15.0"/></head><body>'
+        '<div class="contents"><h2 class="groupheader">Member Function Documentation</h2>'
+        + overload("c1", 1, "double f", "Scales by f.")
+        + overload("c2", 2, "double x, double y", "Scales by x and y.")
+        + "</div></body></html>"
+    )
+    assert fragment_preview(page, "c2", []) == (
+        "scale [2/2] void ExVec::scale(double x, double y) Scales by x and y."
+    )
+    assert fragment_preview(page, "c1", []).startswith("scale [1/2] void ExVec::scale(double f)")
+    from qt4_doc_mcp_server.convert import extract_main, slice_fragment, to_markdown
+
+    soup, main, _title, flavor = extract_main(page)
+    section = to_markdown(slice_fragment(soup, main, "c2", True, flavor), flavor)
+    assert "Scales by f." in section and "Scales by x and y." in section
+
+
+def test_doxygen_fragment_previews() -> None:
+    """A Doxygen member's preview is its memitem, tidied (signatures as one
+    line), with whole-word query terms marked, on 1.7 and 1.15 pages; the
+    last member's has no footer, and an enum value deep in its table
+    previews its own row."""
+    from qt4_doc_mcp_server.convert import PREVIEW_CHARS, fragment_preview
+
+    preview = fragment_preview(DOXYGEN_115_PAGE, "#b1", ["ExVec", "length", "ength"])
+    assert preview.startswith(
+        "<b>length</b>() double <b>ExVec</b>::<b>length</b>() const (virtual) "
+        "Returns the <b>length</b> of the vector."
+    )
+    assert "Scales the vector" not in preview
+    old = fragment_preview(DOXYGEN_17_PAGE, "a1", [])
+    assert old.startswith("void ExNode::setName(const QString & name) (virtual) Sets the name")
+    assert old.endswith("…") and len(old) <= PREVIEW_CHARS + 1
+    assert fragment_preview(DOXYGEN_115_PAGE, "#missing", []) is None
+
+    last = fragment_preview(DOXYGEN_115_PAGE, "#b5", [])
+    assert last.startswith("Axis enum ExVec::Axis Vector axes.")
+    assert "Generated" not in last and "Copyright" not in last
+
+    rows = "".join(
+        f'<tr><td class="fieldname"><a id="v{i}" name="v{i}"></a>Value{i}&#160;</td>'
+        f'<td class="fielddoc"><p>The value number {i}. </p></td></tr>'
+        for i in range(60)
+    )
+    long_enum = DOXYGEN_115_PAGE.replace(
+        '<tr><th colspan="2">Enumerator</th></tr>',
+        '<tr><th colspan="2">Enumerator</th></tr>' + rows,
+    )
+    assert fragment_preview(long_enum, "v59", []) == "Value59 The value number 59."
+    assert fragment_preview(long_enum, "v0", []).startswith("Axis enum ExVec::Axis")
+
+
 def test_doxygen_inheritance_diagram_reads_as_class_links(
     doxygen_read_settings: Settings,
 ) -> None:

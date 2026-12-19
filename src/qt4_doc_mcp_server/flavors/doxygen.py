@@ -196,9 +196,18 @@ class DoxygenFlavor(Flavor):
         Each overload has its own anchor, so the section comes with the
         member's other overloads in the same group (see _overloads), and one
         read covers every overload.
+
+        An enum value's anchor without its memitem around it is in part of a
+        page (a search result's preview, see convert.fragment_preview) that
+        starts inside the enum's table: its section is the value's row.
         """
         item = target.find_parent("div", class_="memitem")
         if item is None:
+            row = target.find_parent("tr")
+            if row is not None and (
+                row.find_parent("table", class_="fieldtable") or row.find_parent("dd")
+            ):
+                return [row]
             following = target.find_next_sibling()
             if _has_class(following, "h2", "memtitle"):
                 following = following.find_next_sibling()
