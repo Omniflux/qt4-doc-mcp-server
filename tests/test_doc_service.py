@@ -140,11 +140,13 @@ def test_section_only_converts_only_the_section(
     """A section read does not convert the whole page to Markdown."""
     from bs4 import Tag
 
+    from qt4_doc_mcp_server.flavors import Flavor
+
     converted: list[str] = []
     convert = doc_service.to_markdown
 
-    def recording(root: Tag) -> str:
-        converted.append(convert(root))
+    def recording(root: Tag, flavor: Flavor) -> str:
+        converted.append(convert(root, flavor))
         return converted[-1]
 
     monkeypatch.setattr(doc_service, "to_markdown", recording)
@@ -609,8 +611,8 @@ QT4_QML_PAGE = """<html><head><title>Qt 4.8: QML TextInput Element</title></head
 def _qt_section(html: str, fragment: str) -> str:
     from qt4_doc_mcp_server.convert import extract_main, slice_fragment, to_markdown
 
-    soup, main, _title = extract_main(html)
-    return to_markdown(slice_fragment(soup, main, fragment, True))
+    soup, main, _title, flavor = extract_main(html)
+    return to_markdown(slice_fragment(soup, main, fragment, True, flavor), flavor)
 
 
 @pytest.mark.parametrize(
@@ -632,8 +634,8 @@ def test_qml_member_reads_its_own_item(fragment: str, own: str, others: tuple) -
 def _qt_markdown(html: str) -> str:
     from qt4_doc_mcp_server.convert import extract_main, to_markdown
 
-    _soup, main, _title = extract_main(html)
-    return to_markdown(main)
+    _soup, main, _title, flavor = extract_main(html)
+    return to_markdown(main, flavor)
 
 
 def test_qt_summary_tables_are_lists() -> None:

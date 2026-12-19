@@ -43,6 +43,7 @@ from qt4_doc_mcp_server.search import (
     index_sections,
     search,
 )
+from qt4_doc_mcp_server.flavors import QT
 from qt4_doc_mcp_server.search_cli import search_cli_main
 from qt4_doc_mcp_server.tools import (
     configure_from_settings,
@@ -325,7 +326,7 @@ async def test_tool_punctuated_query_succeeds(qt_settings: Settings) -> None:
 )
 def test_page_kind(path: str, title: str, kind: str) -> None:
     """Pages are classified by Qt naming conventions."""
-    assert _page_kind(path, title) == kind
+    assert _page_kind(path, title, QT) == kind
 
 
 @pytest.mark.parametrize(
@@ -353,12 +354,12 @@ def test_page_kind(path: str, title: str, kind: str) -> None:
 def test_page_name(title: str, name: str) -> None:
     """Entity names strip reference suffixes and treat '&' as 'and'; a slash,
     comma, single colon or lone dash separates words."""
-    assert _page_name(title, KIND_PAGE) == name
+    assert _page_name(title, KIND_PAGE, QT) == name
 
 
 def test_demoted_pages_have_no_name() -> None:
     """Demoted page kinds get no name, so no exact-name boost."""
-    assert _page_name("List of All Members for QObject", KIND_MEMBERS) == ""
+    assert _page_name("List of All Members for QObject", KIND_MEMBERS, QT) == ""
 
 
 # --- Index versioning ----------------------------------------------------

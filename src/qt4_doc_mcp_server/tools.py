@@ -234,6 +234,7 @@ def _format_result(
         "path": doc.path,
         "markdown": markdown,
     }
+    # Only pages whose license is known have a notice (see Flavor.attribution).
     if doc.attribution:
         result["attribution"] = doc.attribution
     if include_links:

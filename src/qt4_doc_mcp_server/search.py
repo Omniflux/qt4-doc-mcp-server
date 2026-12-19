@@ -19,8 +19,20 @@ from typing import Callable, List, Tuple
 from bs4 import BeautifulSoup
 
 from .config import iter_html_files
+from .convert import extract_main
 from .errors import DocumentationError
 from .fetcher import html_to_markdown_path
+from .flavors import (
+    FLAVORS,
+    detect,
+    KIND_COMPAT,
+    KIND_MEMBER_INDEX,
+    KIND_MEMBERS,
+    KIND_OBSOLETE,
+    KIND_PAGE,
+    KIND_SOURCE,
+    Flavor,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -30,7 +42,7 @@ logger = logging.getLogger(__name__)
 # Only title, headings and body are full-text indexed.  The UNINDEXED columns
 # carry ranking and filtering metadata derived at build time:
 #   section - top-level directory of the page (ROOT_SECTION for root pages)
-#   kind    - page type, see _page_kind()
+#   kind    - page type (flavors.KIND_*), see _page_kind()
 #   name    - normalized entity name, used for exact-name boosting
 FTS5_SCHEMA = (
     "CREATE VIRTUAL TABLE IF NOT EXISTS docs USING fts5("
@@ -79,14 +91,6 @@ INDEX_FORMAT_VERSION = "2"
 # Section label for pages stored directly under the documentation root.
 ROOT_SECTION = "root"
 
-# Page kinds.  "page" is any ordinary page (class reference, guide, example).
-KIND_PAGE = "page"
-KIND_MEMBERS = "members"          # per-class "all members" lists (incl. inherited)
-KIND_OBSOLETE = "obsolete"        # Qt obsolete-member pages
-KIND_COMPAT = "compat"            # Qt 3 support member pages (-qt3)
-KIND_MEMBER_INDEX = "member-index"  # indexes of many classes' members
-KIND_SOURCE = "source"            # file listings (Qt 4 "<file> Example File")
-
 # BM25 column weights for (title, headings, body).
 BM25_WEIGHTS = (5.0, 2.0, 1.0)
 
@@ -102,10 +106,6 @@ KIND_SCORE_FACTORS = {
     KIND_SOURCE: 0.3,
 }
 
-_MEMBER_LIST_TITLE_RE = re.compile(r"^List of All Members\b", re.IGNORECASE)
-# Qt 4's index of every class's functions (functions.html).
-_MEMBER_INDEX_TITLE_RE = re.compile(r"^All Functions$", re.IGNORECASE)
-_EXAMPLE_FILE_TITLE_RE = re.compile(r"\bExample File$", re.IGNORECASE)
 # A member name: a word, a QML grouped property ('anchors.fill'), a C++
 # operator ('operator+=', 'operator()', 'operator[]') or destructor
 # ('~QObject').
@@ -115,30 +115,6 @@ _TWO_WORD_QUERY_RE = re.compile(
     rf"\s*({_MEMBER_NAME})(?:\(\))?\s+({_MEMBER_NAME})(?:\(\))?\s*"
 )
 
-# Title suffixes stripped to obtain the documented entity's name.
-_NAME_SUFFIX_RE = re.compile(
-    r"\s+(?:(?:Class|Namespace)(?:\s+Reference)?|Module|QML\s+(?:Basic\s+|Value\s+)?Type)$",
-    re.IGNORECASE,
-)
-# Qt 4 QML reference titles: "QML ListView Element", "QML Basic Type: int".
-_QT4_QML_TITLE_RE = re.compile(
-    r"^QML\s+(?:Basic\s+Type:\s*(?P<basic>\S.*)|(?P<element>\S+)\s+Element)$",
-    re.IGNORECASE,
-)
-
-# A leading "QML" in a query names a QML type, as in "QML Item".
-_QML_PREFIX_RE = re.compile(r"^QML\s+(?:Type\s+)?(?=\S)", re.IGNORECASE)
-
-# A QML signal handler named in a query: 'onClicked' (Qt 5/6 anchor the
-# signal, '#clicked-signal'; Qt 4 anchors the handler).
-_HANDLER_RE = re.compile(r"(?<![\w.])on([A-Z])(?=\w)")
-# A QML property change handler: 'onTextChanged' handles the text property's
-# change, documented as the property ('#text-prop').
-_CHANGE_HANDLER_RE = re.compile(r"(?<![\w.])on([A-Z])(\w*?)Changed(?!\w)")
-
-# A QML member as QML code writes it: 'Component.onCompleted',
-# 'Layout.fillWidth', 'Text.WordWrap'.
-_QML_DOTTED_RE = re.compile(r"^([A-Z]\w*)\.(\w+(?:\.\w+)*)(?:\(\))?$")
 
 # Queries containing any of these are treated as deliberate FTS5 syntax.
 _ADVANCED_QUERY_RE = re.compile(
@@ -231,98 +207,18 @@ def _extract_anchors(soup: BeautifulSoup, page_path: str) -> List[Tuple[str, str
     return list(rows)
 
 
-def _member_anchors(soup: BeautifulSoup) -> set[tuple[str, str]]:
-    """Return (name, anchor) pairs for members a page documents under
-    another member's anchor, beyond its own anchors and links.
-
-    An enum's values, rows of its value table ("Qt::AlignLeft"), are
-    documented under the enum's anchor ('#AlignmentFlag-enum'), and a QML
-    type's enum values ("Text.WordWrap") under the member whose description
-    lists them ('#wrapMode-prop').  A 'Class::member' query naming one gets
-    that anchor as its fragment (see _member_fragment).
-    """
-    found = _qml_enum_values(soup)
-    for table in soup.select("table.valuelist"):
-        heading = table.find_previous("h3")
-        if heading is None:
-            continue
-        named = heading.find("a", attrs={"name": True})
-        anchor = heading.get("id") or (named.get("name") if named else None)
-        if not isinstance(anchor, str) or not anchor.endswith("-enum"):
-            continue
-        for row in table.find_all("tr"):
-            cell = row.find("td")
-            for token in cell.get_text(" ").split() if cell else ():
-                _owner, sep, value = token.rpartition("::")
-                if sep and re.fullmatch(r"\w+", value):
-                    found.add((value, anchor))
-    return found
-
-
-def _qml_enum_values(soup: BeautifulSoup) -> set[tuple[str, str]]:
-    """Return (value, anchor) for each "Type.Value" a QML type's member
-    descriptions name, Type being the page's type.  A value is placed under
-    the member whose list item or table row starts with it, else under the
-    first member mentioning it."""
-    items = soup.select("div.qmlitem")
-    heading = soup.find("h1")
-    if not items or heading is None:
-        return set()
-    qml_type = _entity_name(heading.get_text(" ", strip=True))
-    if not re.fullmatch(r"[A-Z]\w*", qml_type):
-        return set()
-    value_re = re.compile(rf"(?<![\w.]){qml_type}\.([A-Z]\w*)(?![\w.(])")
-    defined: dict[str, str] = {}
-    mentioned: dict[str, str] = {}
-    for item in items:
-        proto, doc = item.select_one("div.qmlproto"), item.select_one("div.qmldoc")
-        if proto is None or doc is None:
-            continue
-        named = proto.find(id=True) or proto.find("a", attrs={"name": True})
-        anchor = named and (named.get("id") or named.get("name"))
-        if not isinstance(anchor, str):
-            continue
-        for entry in doc.find_all(["li", "td", "dt"]):
-            value = value_re.match(entry.get_text(" ", strip=True))
-            if value:
-                defined.setdefault(value.group(1), anchor)
-        for value in value_re.finditer(doc.get_text(" ")):
-            mentioned.setdefault(value.group(1), anchor)
-    return set({**mentioned, **defined}.items())
-
-
-def _extract_text_content(html: str | BeautifulSoup) -> Tuple[str, str, str]:
+def _extract_text_content(
+    html: str | BeautifulSoup, flavor: Flavor | None = None
+) -> Tuple[str, str, str, Flavor]:
     """Extract title, headings, and body text from HTML or a parsed page.
 
-    Returns (title, headings_text, body_text).
+    Returns (title, headings_text, body_text, flavor).
     Headings are concatenated h1-h6 tags; body is all other text.
-    A parsed page loses its navigation and chrome.
+    The page's flavor (see flavors.detect, unless given) removes its
+    navigation and chrome and finds its title; a parsed page is changed in
+    place.
     """
-    soup = BeautifulSoup(html, "lxml") if isinstance(html, str) else html
-
-    # Remove navigation and chrome (same as convert.py).  Qt 5/6 wrap the
-    # page body in div.header#qtdocheader, which must be retained.
-    for sel in [
-        "div.header", "div.nav", "div.sidebar",
-        "div.breadcrumbs", "div.ft", "div.footer", "div.qt-footer"
-    ]:
-        for el in soup.select(sel):
-            if sel == "div.header" and el.select_one("div.mainContent"):
-                continue
-            el.decompose()
-
-    # Extract title
-    title_el = soup.find("h1") or soup.find("title")
-    title = title_el.get_text(strip=True) if title_el else ""
-
-    # Find main content area
-    main = (
-        soup.select_one("div.content.mainContent")
-        or soup.select_one("div.mainContent")
-        or soup.select_one("div.content")
-        or soup.body
-        or soup
-    )
+    _soup, main, title, flavor = extract_main(html, flavor)
 
     # Extract headings (h1-h6)
     headings = []
@@ -342,7 +238,7 @@ def _extract_text_content(html: str | BeautifulSoup) -> Tuple[str, str, str]:
 
     body_text = body_copy.get_text(separator=" ", strip=True)
 
-    return title, headings_text, body_text
+    return title, headings_text, body_text, flavor
 
 
 def _page_section(document_path: str) -> str:
@@ -351,26 +247,16 @@ def _page_section(document_path: str) -> str:
     return parts[0] if len(parts) > 1 else ROOT_SECTION
 
 
-def _page_kind(document_path: str, title: str) -> str:
-    """Classify a page by Qt file-naming and title conventions.
+def _page_kind(document_path: str, title: str, flavor: Flavor) -> str:
+    """Classify a page by its flavor's file-naming and title conventions.
 
-    The rules are generic (no project-specific page names): Qt emits
-    ``<class>-members``, ``-obsolete`` and Qt 3 support (``-qt3``) pages;
-    Qt 4 indexes every function on an "All Functions" page and lists each
-    example source file on a "<file> Example File" page.
+    Every supported generator names a page's member list ``<page>-members``;
+    the rest is the flavor's (see Flavor.page_kind).
     """
     stem = PurePosixPath(document_path).stem
-    if stem.endswith("-members") or _MEMBER_LIST_TITLE_RE.search(title):
+    if stem.endswith("-members"):
         return KIND_MEMBERS
-    if _MEMBER_INDEX_TITLE_RE.match(title):
-        return KIND_MEMBER_INDEX
-    if stem.endswith("-obsolete"):
-        return KIND_OBSOLETE
-    if stem.endswith("-qt3"):
-        return KIND_COMPAT
-    if _EXAMPLE_FILE_TITLE_RE.search(title):
-        return KIND_SOURCE
-    return KIND_PAGE
+    return flavor.page_kind(stem, title)
 
 
 def _name_key(text: str) -> str:
@@ -386,58 +272,17 @@ def _name_key(text: str) -> str:
     return " ".join(w for w in text.split() if w not in _NAME_DASHES).casefold()
 
 
-def _entity_name(text: str) -> str:
-    """Return a title or query without its page-type words.
-
-    "QObject Class Reference", "Item QML Type" and the Qt 4 forms
-    "QML Item Element" and "QML Basic Type: int" yield "QObject", "Item",
-    "Item" and "int".
-    """
-    qt4_qml = _QT4_QML_TITLE_RE.match(text.strip())
-    if qt4_qml:
-        return qt4_qml.group("basic") or qt4_qml.group("element")
-    return _NAME_SUFFIX_RE.sub("", text)
-
-
-def _query_names(query: str) -> list[str]:
-    """Return names a query may give for a page.
-
-    Page-type words are dropped the same way they are from titles (see
-    _entity_name), so "QObject Class", "Item QML Type" and "QML Item
-    Element" name their pages; a leading "QML" is dropped too, so "QML
-    Item" names the Item QML type.  A QML signal handler also names its
-    signal: "MouseArea onClicked" names MouseArea's clicked signal.  A
-    property change handler names the property after its change signal:
-    "TextInput onTextChanged" names textChanged, then the text property.  A
-    dotted name as QML code writes it ("Component.onCompleted") names the
-    type's member.
-    """
-    names = [_entity_name(query)]
-    qml = _QML_PREFIX_RE.sub("", query)
-    if qml != query and not _QT4_QML_TITLE_RE.match(query):
-        names.append(qml)
-    for name in list(names):
-        dotted = _QML_DOTTED_RE.match(name.strip())
-        if dotted:
-            names.append(f"{dotted.group(1)}::{dotted.group(2)}")
-    for name in list(names):
-        signal = _HANDLER_RE.sub(lambda m: m.group(1).lower(), name)
-        prop = _CHANGE_HANDLER_RE.sub(lambda m: m.group(1).lower() + m.group(2), name)
-        names.extend(n for n in (signal, prop) if n != name)
-    return names
-
-
-def _page_name(title: str, kind: str) -> str:
+def _page_name(title: str, kind: str, flavor: Flavor) -> str:
     """Return the normalized entity name a page documents.
 
-    Page-type words are stripped (see _entity_name), so "QObject Class
-    Reference" and "QObject Class" both yield "qobject"; other pages use
-    their full title.
+    The flavor strips page-type words (see Flavor.entity_name), so "QObject
+    Class Reference" and "QObject Class" both yield "qobject"; other pages
+    use their full title.
     Demoted page kinds get no name so they never receive the exact-name boost.
     """
     if kind != KIND_PAGE or not title:
         return ""
-    return _name_key(_entity_name(title))
+    return _name_key(flavor.entity_name(title))
 
 
 def _remove_db_files(db_path: Path) -> None:
@@ -527,16 +372,17 @@ def build_index(
                     # Extract content
                     path_rel = html_path.relative_to(docs_base).as_posix()
                     soup = BeautifulSoup(html_content, "lxml")
+                    flavor = detect(soup)
                     anchors = _extract_anchors(soup, path_rel)
                     # Members documented under another's anchor (an enum's
                     # values) follow the page's own anchors and links.
                     own = set(anchors)
                     anchors += [
                         (name, None, target)
-                        for name, target in sorted(_member_anchors(soup))
+                        for name, target in sorted(flavor.member_anchors(soup))
                         if (name, None, target) not in own
                     ]
-                    title, headings, body = _extract_text_content(soup)
+                    title, headings, body, flavor = _extract_text_content(soup, flavor)
 
                     # Skip if no meaningful content
                     if not title and not body:
@@ -547,14 +393,14 @@ def build_index(
                     # root-relative source HTML path.
                     document_path = html_to_markdown_path(path_rel)
                     section = _page_section(document_path)
-                    kind = _page_kind(document_path, title)
+                    kind = _page_kind(document_path, title, flavor)
                     cur.execute(
                         "INSERT INTO docs "
                         "(title, headings, body, path, section, kind, name) "
                         "VALUES (?, ?, ?, ?, ?, ?, ?)",
                         (
                             title, headings, body, document_path,
-                            section, kind, _page_name(title, kind),
+                            section, kind, _page_name(title, kind, flavor),
                         )
                     )
                     doc = cur.lastrowid
@@ -765,12 +611,14 @@ def _member_query(
     (None, {}, {}).
     """
     plain = query.replace('"', " ").strip()
-    # The names the query may give, also without a kind word: "QML ListView
-    # currentIndex" names ListView's member (see _query_names), as does
-    # "QObject destroyed signal" QObject's.
+    # Each flavor's names for the query and for it without a kind word too:
+    # "QML ListView currentIndex" names ListView's member (see
+    # Flavor.query_names), as does "QObject destroyed signal" QObject's.
     variants = []
     for base in [plain, *_without_kind_words(plain)]:
-        variants.extend([base, *_query_names(base)])
+        variants.append(base)
+        for flavor in FLAVORS:
+            variants.extend(flavor.query_names(base))
     named_pairs = [named for named in map(class_and_member, variants) if named]
     first = named_pairs[0] if named_pairs else None
     for named in dict.fromkeys(named_pairs + _spelled_members(plain)):
@@ -861,13 +709,14 @@ def _exact_name_candidates(query: str, named: tuple[str, str] | None = None) -> 
 
     For a query naming a class member, named is (class, member) (see
     _member_query) and the class name also counts, so the class reference
-    page is preferred.  The names a query may give count too (see
-    _query_names): "QObject Class", "Item QML Type", "QML Item Element" and
-    "QML Item" match their pages by name.
+    page is preferred.  A query has no flavor, so each flavor gives the names
+    it may name (see Flavor.query_names): "QObject Class", "Item QML Type",
+    "QML Item Element" and "QML Item" match Qt pages by name.
     """
     plain = query.replace('"', " ").strip().removesuffix("()")
     candidates = [_name_key(plain)]
-    candidates.extend(_name_key(name) for name in _query_names(plain))
+    for flavor in FLAVORS:
+        candidates.extend(_name_key(name) for name in flavor.query_names(plain))
     if named:
         candidates.append(_name_key(named[0]))
     return list(dict.fromkeys(c for c in candidates if c))

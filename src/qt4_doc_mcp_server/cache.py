@@ -15,8 +15,8 @@ class CachedDoc:
     title: str
     markdown: str
     links: list[dict[str, Any]]
-    # The page's license notice, or None; returned beside the Markdown, not
-    # in it.
+    # The page's license notice (see Flavor.attribution), or None; returned
+    # beside the Markdown, not in it.
     attribution: str | None = None
 
 

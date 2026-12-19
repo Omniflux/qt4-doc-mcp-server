@@ -15,12 +15,6 @@ from .errors import (
 from .fetcher import canonicalize_path, load_html, path_to_local_path
 
 
-# The license notice returned beside each page's Markdown.
-ATTRIBUTION = (
-    "Content © The Qt Company Ltd. and contributors — GNU Free Documentation License 1.3"
-)
-
-
 def get_markdown_for_path(
     path: str,
     settings: Settings,
@@ -62,7 +56,7 @@ def get_markdown_for_path(
         raise FetchError(f"Unexpected failure reading documentation: {exc}") from exc
 
     try:
-        soup, main, title = extract_main(html)
+        soup, main, title, flavor = extract_main(html)
     except Exception as exc:
         raise ParseError(f"Failed to extract content from {document_path}") from exc
 
@@ -73,7 +67,7 @@ def get_markdown_for_path(
 
     if fragment is None or not section_only:
         try:
-            full_markdown = to_markdown(main)
+            full_markdown = to_markdown(main, flavor)
         except Exception as exc:
             raise ParseError(f"Failed to convert HTML to Markdown for {document_path}") from exc
 
@@ -82,7 +76,7 @@ def get_markdown_for_path(
             title=title,
             markdown=full_markdown,
             links=full_links,
-            attribution=ATTRIBUTION,
+            attribution=flavor.attribution,
         )
 
         if cache_enabled:
@@ -94,7 +88,7 @@ def get_markdown_for_path(
     # A section read converts only the section: the whole page's Markdown
     # (over half the time of a large class page) would go unused.
     try:
-        fragment_root = slice_fragment(soup, main, fragment, section_only=True)
+        fragment_root = slice_fragment(soup, main, fragment, section_only=True, flavor=flavor)
     except Exception as exc:
         raise ParseError(f"Failed to slice fragment '{fragment}' in {document_path}") from exc
 
@@ -109,7 +103,7 @@ def get_markdown_for_path(
         raise ParseError(f"Failed to collect links for fragment '{fragment}'") from exc
 
     try:
-        fragment_markdown = to_markdown(fragment_root)
+        fragment_markdown = to_markdown(fragment_root, flavor)
     except Exception as exc:
         raise ParseError(f"Failed to convert fragment '{fragment}' to Markdown") from exc
 
@@ -118,5 +112,5 @@ def get_markdown_for_path(
         title=title,
         markdown=fragment_markdown,
         links=fragment_links or full_links,
-        attribution=ATTRIBUTION,
+        attribution=flavor.attribution,
     )

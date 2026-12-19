@@ -1,0 +1,95 @@
+"""The interface a documentation generator's rules implement.
+
+A flavor holds everything specific to one HTML documentation generator: how
+its pages are recognized, which parts of a page are navigation and chrome,
+where the title is, how its pages are classified and named, and how member
+sections are delimited.  Code outside this package stays generator-neutral
+and asks the page's flavor (see ``detect``).
+"""
+from __future__ import annotations
+
+import re
+
+from bs4 import BeautifulSoup, Tag
+
+# Page kinds.  "page" is any ordinary page (class reference, guide, example).
+KIND_PAGE = "page"
+KIND_MEMBERS = "members"          # per-class "all members" lists (incl. inherited)
+KIND_OBSOLETE = "obsolete"        # Qt obsolete-member pages
+KIND_COMPAT = "compat"            # Qt 3 support member pages (-qt3)
+KIND_MEMBER_INDEX = "member-index"  # indexes of many classes' members
+KIND_SOURCE = "source"            # source file listings
+
+
+class Flavor:
+    """Rules for the pages of one documentation generator."""
+
+    name: str = ""
+
+    # The license notice returned with the generator's pages, or None when
+    # the content's license is not known (it is the documented project's).
+    attribution: str | None = None
+
+    def matches(self, soup: BeautifulSoup) -> bool:
+        """Return whether a parsed page was made by this generator."""
+        raise NotImplementedError
+
+    def parse(self, soup: BeautifulSoup) -> tuple[Tag, str]:
+        """Remove a page's navigation and chrome; return (main element, title).
+
+        The soup is changed in place.
+        """
+        raise NotImplementedError
+
+    def page_kind(self, stem: str, title: str) -> str:
+        """Classify a page by its file stem and title.
+
+        Member lists named ``<page>-members`` are classified before this is
+        asked, as every supported generator names them so.
+        """
+        return KIND_PAGE
+
+    def member_anchors(self, soup: BeautifulSoup) -> set[tuple[str, str]]:
+        """Return (name, anchor) pairs for members a page documents under
+        another member's anchor, beyond its own anchors and links.
+
+        A 'Class::member' query naming one gets that anchor as its fragment
+        (see search._member_fragment).
+        """
+        return set()
+
+    def entity_name(self, title: str) -> str:
+        """Return a page title without the generator's page-type words."""
+        return title
+
+    def query_names(self, query: str) -> list[str]:
+        """Return names a query may give for a page this generator titles.
+
+        A query has no page, so every flavor is asked: "QObject Class" names
+        the Qt page titled "QObject Class Reference".
+        """
+        return [self.entity_name(query)]
+
+    def tidy(self, root: Tag) -> None:
+        """Rewrite markup that Markdown conversion renders badly, in place.
+
+        Called on what is about to be converted (a page or a section),
+        after its links are normalized; indexed text is taken without it.
+        """
+
+    def member_section(self, target: Tag) -> list[Tag] | None:
+        """Return the elements of the member section an anchor names.
+
+        target is the element with the fragment's id or name.  None means
+        the generator delimits the section by headings (see
+        convert.slice_fragment).
+        """
+        return None
+
+    def overload_pattern(self, fragment: str) -> re.Pattern[str] | None:
+        """Return a pattern for the anchors of a fragment's other overloads.
+
+        Their sections are read along with the fragment's own.  None means
+        the generator does not relate overloads by anchor name.
+        """
+        return None
