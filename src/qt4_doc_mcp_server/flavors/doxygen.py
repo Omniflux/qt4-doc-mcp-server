@@ -69,15 +69,24 @@ class DoxygenFlavor(Flavor):
         # chrome; <title> only has "Project: ..." and, for member lists, no
         # class name at all.
         title = _header_title(soup)
+        # Newer versions link the member list from the header's summary
+        # links, not from the contents as Doxygen 1.7 does.
+        member_list = soup.select_one('div.header div.summary a[href$="-members.html"]')
         # Chrome is not removed around div.contents: Doxygen 1.7 can leave
         # #top unclosed, and lxml then nests div.contents inside it.
         main = soup.select_one("div.contents")
         if main is None:
+            if member_list is not None:
+                member_list = member_list.extract()
             for sel in _CHROME:
                 for el in soup.select(sel):
                     el.decompose()
             main = soup.body or soup
         _remove_footer(main)
+        if member_list is not None and main.find("a", href=member_list["href"]) is None:
+            link = soup.new_tag("p")
+            link.append(member_list.extract())
+            main.insert(0, link)
         if not title:
             title_el = soup.find("h1") or soup.find("title")
             title = title_el.get_text(strip=True) if title_el else ""

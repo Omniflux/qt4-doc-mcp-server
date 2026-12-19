@@ -108,10 +108,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first of four). Doxygen code fragments read as code blocks without line
   numbers (Doxygen 1.8.13+ lost their line breaks), signatures as one line of
   code with their labels (`void Action::setIcon(const QIcon & icon)`), and
-  member summaries as lists under their group headings instead of tables.
-  Doxygen pages come with no `attribution`: their license is the documented
-  project's, which the server cannot know. Qt pages, also those a
-  documentation set bundles, keep the GFDL notice
+  member summaries as lists under their group headings instead of tables. A
+  class page of Doxygen 1.8+ keeps its "List of all members" link, which is in
+  the page header there. Doxygen pages come with no `attribution`: their
+  license is the documented project's, which the server cannot know. Qt pages,
+  also those a documentation set bundles, keep the GFDL notice
 
 ### Changed
 - Doxygen support changes what the search index holds: **the index format

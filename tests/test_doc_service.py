@@ -1099,3 +1099,12 @@ def test_doxygen_member_summary_is_a_list(doxygen_read_settings: Settings) -> No
     assert "## Public Functions" in new
     assert "* double [length](#b1) () const — Returns the length." in new
     assert "\u25c6" not in new and "| --- |" not in new
+
+
+def test_doxygen_member_list_link_is_kept(doxygen_read_settings: Settings) -> None:
+    """The member-list link reads once, from the header (1.15) or the contents (1.7)."""
+    new = get_markdown_for_path("class_ex_vec.md", doxygen_read_settings, None)
+    assert new.markdown.startswith("[List of all members](class_ex_vec-members.md)")
+    assert any(link.get("path") == "class_ex_vec-members.md" for link in new.links)
+    old = get_markdown_for_path("class_ex_node.md", doxygen_read_settings, None)
+    assert old.markdown.count("class_ex_node-members.md") == 1
