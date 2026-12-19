@@ -1282,6 +1282,58 @@ def test_doxygen_fragment_previews() -> None:
     assert fragment_preview(long_enum, "v0", []).startswith("Axis enum ExVec::Axis")
 
 
+def _doxygen_markdown(body: str, generator: str = "Doxygen 1.15.0") -> str:
+    from qt4_doc_mcp_server.convert import extract_main, to_markdown
+
+    html = (
+        f'<html><head><meta name="generator" content="{generator}"/></head><body>'
+        f'<div class="contents">{body}</div></body></html>'
+    )
+    _soup, main, _title, flavor = extract_main(html)
+    return to_markdown(main, flavor)
+
+
+def test_doxygen_notes_are_a_title_and_their_content() -> None:
+    """Note, Attention, Deprecated, Todo and \\par paragraphs read as a bold
+    title and their content, prose and code alike, not definition lists."""
+    new = _doxygen_markdown(
+        '<dl class="section attention"><dt>Attention</dt><dd>Rebuilding is <b>slow</b>.</dd>'
+        "<dd>\nCall it once.</dd></dl>"
+        '<dl class="deprecated"><dt><b><a class="el" href="deprecated.html#_d1">Deprecated</a></b></dt>'
+        '<dd>Use <a class="el" href="#b1">length()</a> instead.</dd></dl>'
+        '<dl class="section user"><dt>Example</dt><dd><div class="fragment">'
+        '<div class="line">v.normalize();</div></div></dd></dl>'
+        '<dl class="section user"><dt></dt><dd>Untitled paragraph.</dd></dl>'
+    )
+    assert "**Attention**\n\nRebuilding is **slow**.\n\nCall it once." in new
+    # A cross-referenced item's title keeps its link to the list page.
+    assert "**[Deprecated](deprecated.html#_d1)**\n\nUse [length()](#b1) instead." in new
+    assert "**Example**\n\n```\nv.normalize();\n```" in new
+    assert "Untitled paragraph." in new and "****" not in new
+    assert "\n:   " not in new
+    old = _doxygen_markdown(
+        '<dl class="note"><dt><b>Note:</b></dt><dd>Not thread safe.</dd></dl>'
+        '<dl class="todo"><dt><b><a class="el" href="todo.html#_todo1">Todo:</a></b></dt>'
+        "<dd>Needs Documentation</dd></dl>"
+        # A custom \\xrefitem has its own name as its class.
+        '<dl class="changes40"><dt><b><a class="el" href="changes40.html#_changes40000001">'
+        "Changes in 4.0:</a></b></dt><dd>Removed startProgress().</dd></dl>",
+        generator="Doxygen 1.7.1",
+    )
+    assert "**Note**\n\nNot thread safe." in old
+    assert "**[Todo](todo.html#_todo1)**\n\nNeeds Documentation" in old
+    assert (
+        "**[Changes in 4.0](changes40.html#_changes40000001)**\n\nRemoved startProgress()." in old
+    )
+    assert "\n:   " not in old
+
+
+def test_doxygen_index_definition_lists_are_left() -> None:
+    """A definition list that is not a paragraph command (a class index) is left."""
+    page = _doxygen_markdown('<dl class="classindex even"><dt>A</dt><dd>ExAction</dd></dl>')
+    assert "A\n:   ExAction" in page
+
+
 def test_doxygen_inheritance_diagram_reads_as_class_links(
     doxygen_read_settings: Settings,
 ) -> None:

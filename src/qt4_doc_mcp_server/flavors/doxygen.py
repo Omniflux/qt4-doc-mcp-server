@@ -63,6 +63,19 @@ _PARAMETER_TITLE_RE = re.compile(
 # Returns, Since and See also paragraphs (dl.section.return, ...; 1.7: dl.return).
 _SECTION_LIST_CLASSES = {"return", "since", "see"}
 
+# Other paragraph commands (Note, Attention, Deprecated, Todo, \\par ...):
+# dl.section.note, ... from 1.8, dl.note, ... in 1.7; Deprecated, Todo,
+# Bug and Test (cross-referenced lists) keep their own class in every version.
+_NOTE_CLASSES = {
+    "section", "note", "warning", "attention", "remark", "user", "pre", "post",
+    "invariant", "author", "version", "date", "copyright",
+    "deprecated", "todo", "bug", "test", "xrefsect",
+}
+# A cross-referenced item's title links its entry on the list page
+# ("changes40.html#_changes40000001" for a custom \\xrefitem in Doxygen 1.7,
+# whose class is the item's own name).
+_XREF_TARGET_RE = re.compile(r"#_[A-Za-z]\w*\d{6}$")
+
 # Doxygen 1.7 source listings: <a name="l00042"></a>00042 code...
 _LINE_ANCHOR_RE = re.compile(r"^l\d+$")
 _LINE_NUMBER_RE = re.compile(r"^\d+ ")
@@ -188,7 +201,8 @@ class DoxygenFlavor(Flavor):
         """Code fragments become code blocks without line numbers, member
         signature tables one-line signatures, member summary tables lists
         under their group headings, parameter and enum value tables and
-        Returns, Since and See also paragraphs lists; member-title
+        Returns, Since and See also paragraphs lists, and other paragraphs
+        (Note, Attention, ...) a bold title and their content; member-title
         permalinks go."""
         factory = BeautifulSoup("", "lxml")
         for permalink in root.select("span.permalink"):
@@ -210,6 +224,9 @@ class DoxygenFlavor(Flavor):
         for dl in root.select("dl"):
             if set(dl.get("class") or ()) & _SECTION_LIST_CLASSES:
                 _tidy_section_list(dl, factory)
+        for dl in root.select("dl"):
+            if set(dl.get("class") or ()) & _NOTE_CLASSES or _is_xref_item(dl):
+                _tidy_note(dl, factory)
 
     def member_section(self, target: Tag) -> list[Tag] | None:
         """A member is documented in a div.memitem, after its anchor and,
@@ -476,6 +493,43 @@ def _tidy_section_list(dl: Tag, factory: BeautifulSoup) -> None:
                 items.append(item)
     if items:
         _replace_with_titled_list(dl, dt.get_text(" ", strip=True), items, factory)
+
+
+def _tidy_note(dl: Tag, factory: BeautifulSoup) -> None:
+    """Replace a Note, Attention, Deprecated, Example (\\par) or other such
+    paragraph with its bold title and its content, an entry after another:
+    they hold prose and code, not items.  A \\par with no title has its
+    content only."""
+    dt = dl.find("dt", recursive=False)
+    blocks: list[Tag] = []
+    if dt is not None and dt.get_text(strip=True):
+        # The title keeps its link to the item's list page (Deprecated List).
+        for bold in dt.find_all(["b", "strong"]):
+            bold.unwrap()
+        last = dt.find_all(string=True)[-1]
+        last.replace_with(last.rstrip().rstrip(":"))
+        heading = factory.new_tag("p")
+        strong = factory.new_tag("strong")
+        _move_contents(dt, strong)
+        heading.append(strong)
+        blocks.append(heading)
+    for dd in dl.find_all("dd", recursive=False):
+        lead = dd.find(string=True)
+        if lead is not None:
+            lead.replace_with(lead.lstrip())
+        entry = factory.new_tag("div")
+        _move_contents(dd, entry)
+        blocks.append(entry)
+    for block in blocks:
+        dl.insert_before(block)
+    dl.decompose()
+
+
+def _is_xref_item(dl: Tag) -> bool:
+    """Whether a dl is a cross-referenced item (see _XREF_TARGET_RE)."""
+    dt = dl.find("dt", recursive=False)
+    link = dt.find("a", href=True) if dt is not None else None
+    return link is not None and bool(_XREF_TARGET_RE.search(str(link["href"])))
 
 
 def _split_link_list(dd: Tag, factory: BeautifulSoup) -> list[Tag]:
