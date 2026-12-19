@@ -49,6 +49,16 @@ _RELATION_RE = re.compile(
     r"^\s*(?P<reimplemented>Reimplemented (?:in|from))\s*$|\binherited from\s*$"
 )
 
+# Parameter lists: their dl classes, and in Doxygen 1.7 (no class) their
+# titles; a 1.7 enum's values are such a list too.
+_PARAMETER_CLASSES = {"params", "tparams", "retval", "exception"}
+_PARAMETER_TITLE_RE = re.compile(
+    r"^(?:Template Parameters|Parameters|Return values|Exceptions|Enumerator):?$"
+)
+
+# Returns, Since and See also paragraphs (dl.section.return, ...; 1.7: dl.return).
+_SECTION_LIST_CLASSES = {"return", "since", "see"}
+
 # Doxygen 1.7 source listings: <a name="l00042"></a>00042 code...
 _LINE_ANCHOR_RE = re.compile(r"^l\d+$")
 _LINE_NUMBER_RE = re.compile(r"^\d+ ")
@@ -152,8 +162,10 @@ class DoxygenFlavor(Flavor):
 
     def tidy(self, root: Tag) -> None:
         """Code fragments become code blocks without line numbers, member
-        signature tables one-line signatures, and member summary tables
-        lists under their group headings; member-title permalinks go."""
+        signature tables one-line signatures, member summary tables lists
+        under their group headings, parameter and enum value tables and
+        Returns, Since and See also paragraphs lists; member-title
+        permalinks go."""
         factory = BeautifulSoup("", "lxml")
         for permalink in root.select("span.permalink"):
             permalink.decompose()
@@ -165,6 +177,15 @@ class DoxygenFlavor(Flavor):
             _tidy_signature(proto, factory)
         for table in root.select("table.memberdecls"):
             _tidy_member_summary(table, factory)
+        for dl in root.select("dl"):
+            params = _parameter_table(dl)
+            if params is not None:
+                _tidy_parameters(dl, params, factory)
+        for table in root.select("table.fieldtable"):
+            _tidy_field_table(table, factory)
+        for dl in root.select("dl"):
+            if set(dl.get("class") or ()) & _SECTION_LIST_CLASSES:
+                _tidy_section_list(dl, factory)
 
     def member_section(self, target: Tag) -> list[Tag] | None:
         """A member is documented in a div.memitem, after its anchor and,
@@ -298,6 +319,166 @@ def _tidy_code_text(text: str) -> str:
     text = re.sub(r"\s*\(\s*", "(", text)
     text = re.sub(r"\s*\)", ")", text)
     return re.sub(r"\s+,", ",", text)
+
+
+def _parameter_table(dl: Tag) -> Tag | None:
+    """The table of a parameter list: a dl.params, dl.tparams, dl.retval or
+    dl.exception (Doxygen 1.8+), or in Doxygen 1.7 a plain dl whose title
+    is one of theirs ("Parameters:", ...) or "Enumerator:".  Its table is the dd's only
+    element."""
+    classes = set(dl.get("class") or ())
+    dt = dl.find("dt", recursive=False)
+    dd = dl.find("dd", recursive=False)
+    if dt is None or dd is None:
+        return None
+    if not classes & _PARAMETER_CLASSES and not (
+        not classes and _PARAMETER_TITLE_RE.match(dt.get_text(" ", strip=True))
+    ):
+        return None
+    children = [child for child in dd.children if isinstance(child, Tag)]
+    if len(children) != 1 or children[0].name != "table":
+        return None
+    return children[0]
+
+
+def _tidy_parameters(dl: Tag, table: Tag, factory: BeautifulSoup) -> None:
+    """Replace a parameter list with its bold title and a list (see
+    _name_item).
+
+    A row's last cell is the description and the cell before it the
+    name; Doxygen 1.7 puts the direction in a first cell that is
+    usually empty, later versions in a td.paramdir.
+    """
+    items = []
+    for row in table.select(":scope > tr, :scope > tbody > tr"):
+        cells = row.find_all("td", recursive=False)
+        if len(cells) < 2:
+            continue
+        direction = " ".join(
+            cell.get_text(" ", strip=True).strip("[]") for cell in cells[:-2]
+        ).strip()
+        items.append(_name_item(cells[-2], cells[-1], factory, direction=direction))
+    title = dl.find("dt", recursive=False).get_text(" ", strip=True)
+    _replace_with_titled_list(dl, title, items, factory)
+
+
+def _tidy_field_table(table: Tag, factory: BeautifulSoup) -> None:
+    """Replace a table.fieldtable (Doxygen 1.8+ enum values, or the fields
+    of a C struct) with its header as bold title and a list (see
+    _name_item); a field's type goes before its name."""
+    header = table.find("th")
+    items = []
+    for row in table.select(":scope > tr, :scope > tbody > tr"):
+        name = row.find("td", class_="fieldname", recursive=False)
+        description = row.find("td", class_="fielddoc", recursive=False)
+        if name is None or description is None:
+            continue
+        kind = row.find("td", class_="fieldtype", recursive=False)
+        prefix = kind.get_text(" ", strip=True) if kind is not None else ""
+        items.append(_name_item(name, description, factory, prefix=prefix))
+    title = header.get_text(" ", strip=True) if header is not None else ""
+    _replace_with_titled_list(table, title, items, factory)
+
+
+def _name_item(
+    name: Tag,
+    description: Tag,
+    factory: BeautifulSoup,
+    direction: str = "",
+    prefix: str = "",
+) -> Tag:
+    """A list item for a documented name: the name in code, its direction
+    ("in", "out") if documented, then its description.
+
+    A linked name (an exception class) keeps its link instead, as a link
+    cannot go inside inline code.  The description's first paragraph
+    joins the item's line.
+    """
+    item = factory.new_tag("li")
+    if name.find("a", href=True) is not None:
+        _move_contents(name, item)
+    else:
+        code = factory.new_tag("code")
+        code.string = " ".join(f"{prefix} {name.get_text(' ')}".replace("\xa0", " ").split())
+        item.append(code)
+    if direction:
+        label = factory.new_tag("em")
+        label.string = f"({direction})"
+        item.append(" ")
+        item.append(label)
+    if description.get_text(strip=True):
+        first = next(
+            (c for c in description.children if isinstance(c, Tag) or c.strip()), None
+        )
+        if isinstance(first, Tag) and first.name == "p":
+            first.unwrap()
+        lead = description.find(string=True)
+        if lead is not None:
+            lead.replace_with(lead.lstrip())
+        item.append(" — ")
+        _move_contents(description, item)
+    return item
+
+
+def _tidy_section_list(dl: Tag, factory: BeautifulSoup) -> None:
+    """Replace a Returns, Since or See also paragraph with its bold title
+    and a list: one item per entry, as Doxygen gives each @return, @since
+    or @see a dd of its own.
+
+    An entry of only links separated by commas ("See also a(), b()") is one
+    item per link.
+    """
+    dt = dl.find("dt", recursive=False)
+    if dt is None:
+        return
+    items = []
+    for dd in dl.find_all("dd", recursive=False):
+        for entry in _split_link_list(dd, factory):
+            item = factory.new_tag("li")
+            _move_contents(entry, item)
+            lead = item.find(string=True)
+            if lead is not None:
+                lead.replace_with(lead.lstrip())
+            if item.get_text(strip=True) or item.find(True):
+                items.append(item)
+    if items:
+        _replace_with_titled_list(dl, dt.get_text(" ", strip=True), items, factory)
+
+
+def _split_link_list(dd: Tag, factory: BeautifulSoup) -> list[Tag]:
+    """The entries of a dd: each link if it holds only links separated by
+    commas, otherwise the dd itself."""
+    links = []
+    for child in dd.children:
+        if isinstance(child, Tag) and child.name == "a" and child.get("href"):
+            links.append(child)
+        elif isinstance(child, Tag) or child.strip() not in ("", ","):
+            return [dd]
+    if len(links) < 2:
+        return [dd]
+    entries = []
+    for link in links:
+        entry = factory.new_tag("span")
+        entry.append(link.extract())
+        entries.append(entry)
+    return entries
+
+
+def _replace_with_titled_list(
+    element: Tag, title: str, items: list[Tag], factory: BeautifulSoup
+) -> None:
+    """Replace element with a bold title (its trailing colon dropped) and a list of items."""
+    title = title.rstrip(": ")
+    if title:
+        heading = factory.new_tag("p")
+        strong = factory.new_tag("strong")
+        strong.string = title
+        heading.append(strong)
+        element.insert_before(heading)
+    listing = factory.new_tag("ul")
+    for item in items:
+        listing.append(item)
+    element.replace_with(listing)
 
 
 def _tidy_member_summary(table: Tag, factory: BeautifulSoup) -> None:

@@ -112,20 +112,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the first of four). Doxygen code fragments read as code blocks without line
   numbers (Doxygen 1.8.13+ lost their line breaks), signatures as one line of
   code with their labels (`void Action::setIcon(const QIcon & icon)`), and
-  member summaries as lists under their group headings instead of tables. A
-  class page of Doxygen 1.8+ keeps its "List of all members" link, which is in
-  the page header there. Doxygen file references (`*_8h`, "<file> File
-  Reference") are a page type of their own, `file`, and rank a little below
-  class references, which they list (`Action` gave `action_8h` third); a file
-  name (`action.h`) still finds its file reference first. A Doxygen
-  inheritance diagram, whose classes were only in the image map, reads as
-  `Inherits:` and `Inherited by:` links to its classes instead of a caption
-  and an image link; the class's row in the built-in diagram is the first
-  without a linked box. A diagram the page's Doxygen text contradicts, or a
-  Graphviz inheritance graph, reads as one list in diagram order. Doxygen
-  pages come with no `attribution`: their license is the documented project's,
-  which the server cannot know. Qt pages, also those a documentation set
-  bundles, keep the GFDL notice
+  member summaries as lists under their group headings instead of tables.
+  Parameter, template parameter, return value and exception tables read as
+  lists too, one item per name with its direction (`*(in)*`) and description,
+  and so do enum value tables, one item per value. Returns, Since and See also
+  read as a bold title and a list of their entries instead of definition
+  lists, a See also of comma-separated links one item per link. A class page
+  of Doxygen 1.8+ keeps its "List of all members" link, which is in the page
+  header there. Doxygen file references (`*_8h`, "<file> File Reference") are
+  a page type of their own, `file`, and rank a little below class references,
+  which they list (`Action` gave `action_8h` third); a file name (`action.h`)
+  still finds its file reference first. A Doxygen inheritance diagram, whose
+  classes were only in the image map, reads as `Inherits:` and `Inherited by:`
+  links to its classes instead of a caption and an image link; the class's row
+  in the built-in diagram is the first without a linked box. A diagram the
+  page's Doxygen text contradicts, or a Graphviz inheritance graph, reads as
+  one list in diagram order. Doxygen pages come with no `attribution`: their
+  license is the documented project's, which the server cannot know. Qt pages,
+  also those a documentation set bundles, keep the GFDL notice
 
 ### Changed
 - Doxygen support changes what the search index holds: **the index format
