@@ -832,8 +832,11 @@ DOXYGEN_17_PAGE = """<html><head><title>Example SDK: ExNode Class Reference</tit
  <div class="center"><img src="class_ex_node.png" alt=""/></div>
 <p><a href="class_ex_node-members.html">List of all members.</a></p>
 <table class="memberdecls">
-<tr><td class="memItemLeft">void</td>
-<td class="memItemRight"><a class="el" href="class_ex_node.html#a1">setName</a> (const QString &amp;name)</td></tr>
+<tr><td colspan="2"><h2><a name="pub-methods"></a>Public Functions</h2></td></tr>
+<tr><td class="memItemLeft" align="right" valign="top">void&nbsp;</td>
+<td class="memItemRight" valign="bottom"><a class="el" href="class_ex_node.html#a1">setName</a> (const QString &amp;name)</td></tr>
+<tr><td class="mdescLeft">&nbsp;</td><td class="mdescRight">Sets the name.  <a href="#a1"></a><br/></td></tr>
+<tr><td colspan="2"><div class="groupHeader"></div></td></tr>
 </table>
 <hr/><h2>Member Enumeration Documentation</h2>
 <a class="anchor" id="a2"></a><!-- doxytag: member="ExNode::Color" ref="a2" -->
@@ -847,8 +850,19 @@ DOXYGEN_17_PAGE = """<html><head><title>Example SDK: ExNode Class Reference</tit
 <hr/><h2>Member Function Documentation</h2>
 <a class="anchor" id="a1"></a><!-- doxytag: member="ExNode::setName" ref="a1" -->
 <div class="memitem">
+<div class="memproto"><table class="memname"><tr>
+<td class="memname">void ExNode::setName </td><td>(</td>
+<td class="paramtype">const QString &amp; </td><td class="paramname"> <em>name</em></td>
+<td>&nbsp;)&nbsp;</td><td><code> [virtual]</code></td></tr></table></div>
+<div class="memdoc"><p>Sets the name of the node.</p>
+<div class="fragment"><pre class="fragment"><a name="l00001"></a>00001 node.setName(<span class="stringliteral">"root"</span>);
+<a name="l00002"></a><a class="code" href="class_ex_node.html">00002</a> node.update();
+</pre></div></div>
+</div>
+<a class="anchor" id="a4"></a><!-- doxytag: member="ExNode::setName" ref="a4" -->
+<div class="memitem">
 <div class="memproto"><table class="memname"><tr><td class="memname">void ExNode::setName</td></tr></table></div>
-<div class="memdoc"><p>Sets the name of the node.</p></div>
+<div class="memdoc"><p>Sets the name from an id.</p></div>
 </div>
 <a class="anchor" id="a3"></a><!-- doxytag: member="ExNode::update" ref="a3" -->
 <div class="memitem">
@@ -878,18 +892,46 @@ DOXYGEN_115_PAGE = """<html><head><meta name="generator" content="Doxygen 1.15.0
 <div class="headertitle"><div class="title">ExVec Class Reference</div></div></div>
 <div class="contents">
 <p>A three-component vector.</p>
+<table class="memberdecls">
+<tr class="heading"><td colspan="2"><h2 id="header-pub-methods" class="groupheader"><a id="pub-methods" name="pub-methods"></a>
+Public Functions</h2></td></tr>
+<tr class="memitem:b1" id="r_b1"><td class="memItemLeft" align="right" valign="top">double&#160;</td><td class="memItemRight" valign="bottom"><a class="el" href="#b1">length</a> () const</td></tr>
+<tr class="memdesc:b1"><td class="mdescLeft">&#160;</td><td class="mdescRight">Returns the length.<br /></td></tr>
+<tr class="separator:b1"><td class="memSeparator" colspan="2">&#160;</td></tr>
+</table>
 <h2 class="groupheader">Member Function Documentation</h2>
 <a id="b1" name="b1"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#b1">&#9670;&#160;</a></span>length()</h2>
 <div class="memitem">
-<div class="memproto"><table class="memname"><tr><td class="memname">double ExVec::length</td></tr></table></div>
-<div class="memdoc"><p>Returns the length of the vector.</p></div>
+<div class="memproto">
+<table class="mlabels"><tr><td class="mlabels-left">
+<table class="memname"><tr><td class="memname">double ExVec::length </td><td>(</td><td class="paramname"><span class="paramname"></span></td><td>)</td>
+<td> const</td></tr></table></td>
+<td class="mlabels-right"><span class="mlabels"><span class="mlabel">virtual</span></span></td></tr></table>
+</div>
+<div class="memdoc"><p>Returns the length of the vector.</p>
+<div class="fragment"><div class="line"><a id="l00001" name="l00001"></a><span class="lineno">    1</span><span class="keywordtype">double</span> l = v.length();</div>
+<div class="line"><a id="l00002" name="l00002"></a><span class="lineno">    2</span><span class="keywordflow">if</span> (l &gt; 0)</div>
+<div class="line"><a id="l00003" name="l00003"></a><span class="lineno">    3</span>    v.normalize();</div>
+</div></div>
 </div>
 <a id="b2" name="b2"></a>
 <h2 class="memtitle"><span class="permalink"><a href="#b2">&#9670;&#160;</a></span>normalize()</h2>
 <div class="memitem">
 <div class="memproto"><table class="memname"><tr><td class="memname">void ExVec::normalize</td></tr></table></div>
 <div class="memdoc"><p>Scales the vector to unit length.</p></div>
+</div>
+<a id="b3" name="b3"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#b3">&#9670;&#160;</a></span>scale() <span class="overload">[1/2]</span></h2>
+<div class="memitem">
+<div class="memproto"><table class="memname"><tr><td class="memname">void ExVec::scale</td></tr></table></div>
+<div class="memdoc"><p>Scales by a factor.</p></div>
+</div>
+<a id="b4" name="b4"></a>
+<h2 class="memtitle"><span class="permalink"><a href="#b4">&#9670;&#160;</a></span>scale() <span class="overload">[2/2]</span></h2>
+<div class="memitem">
+<div class="memproto"><table class="memname"><tr><td class="memname">void ExVec::scale</td></tr></table></div>
+<div class="memdoc"><p>Scales by a vector.</p></div>
 </div>
 </div>
 <hr class="footer"/><address class="footer"><small>Generated by Doxygen 1.15.0</small></address>
@@ -969,7 +1011,7 @@ def test_doxygen_115_member_section(doxygen_read_settings: Settings) -> None:
     section = _doxygen_section(doxygen_read_settings, "class_ex_vec.md", "#b1")
     assert "length()" in section
     assert "Returns the length of the vector." in section
-    assert "normalize" not in section
+    assert "Scales the vector to unit length." not in section
 
 
 def test_doxygen_17_page_with_unclosed_navigation(tmp_path: Path) -> None:
@@ -1020,3 +1062,40 @@ def test_cached_doxygen_pages_keep_no_attribution(doxygen_read_settings: Setting
     get_markdown_for_path("class_ex_vec.md", doxygen_read_settings, None)
     stored = md_store_read(markdown_cache_dir(doxygen_read_settings), "class_ex_vec.md")
     assert stored is not None and stored.attribution is None
+def test_doxygen_member_overloads_read_together(doxygen_read_settings: Settings) -> None:
+    """A member's section comes with its overloads, which have anchors of their own."""
+    old = _doxygen_section(doxygen_read_settings, "class_ex_node.md", "#a4")
+    assert "Sets the name of the node." in old and "Sets the name from an id." in old
+    assert "Updates the node." not in old
+    new = _doxygen_section(doxygen_read_settings, "class_ex_vec.md", "#b4")
+    assert "## scale() [1/2]" in new and "## scale() [2/2]" in new
+    assert "Scales by a factor." in new and "Scales by a vector." in new
+    assert "unit length" not in new
+
+
+def test_doxygen_signatures_are_one_line(doxygen_read_settings: Settings) -> None:
+    """Signature tables read as one line of code, with their labels after it."""
+    old = _doxygen_section(doxygen_read_settings, "class_ex_node.md", "#a1")
+    assert "`void ExNode::setName(const QString & name)` *(virtual)*" in old
+    new = _doxygen_section(doxygen_read_settings, "class_ex_vec.md", "#b1")
+    assert "`double ExVec::length() const` *(virtual)*" in new
+    assert "| (" not in old + new
+
+
+def test_doxygen_code_fragments_are_code_blocks(doxygen_read_settings: Settings) -> None:
+    """Code fragments read as code blocks, keeping indentation, without line numbers."""
+    old = _doxygen_section(doxygen_read_settings, "class_ex_node.md", "#a1")
+    assert '```\nnode.setName("root");\nnode.update();\n```' in old
+    new = _doxygen_section(doxygen_read_settings, "class_ex_vec.md", "#b1")
+    assert "```\ndouble l = v.length();\nif (l > 0)\n    v.normalize();\n```" in new
+
+
+def test_doxygen_member_summary_is_a_list(doxygen_read_settings: Settings) -> None:
+    """Member summary tables read as lists under their group headings."""
+    old = get_markdown_for_path("class_ex_node.md", doxygen_read_settings, None).markdown
+    assert "## Public Functions" in old
+    assert "* void [setName](class_ex_node.md#a1) (const QString &name) — Sets the name." in old
+    new = get_markdown_for_path("class_ex_vec.md", doxygen_read_settings, None).markdown
+    assert "## Public Functions" in new
+    assert "* double [length](#b1) () const — Returns the length." in new
+    assert "\u25c6" not in new and "| --- |" not in new

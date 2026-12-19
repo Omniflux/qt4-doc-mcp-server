@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import copy
 import re
 
-from bs4 import BeautifulSoup, Comment, Tag
+from bs4 import BeautifulSoup, Comment, NavigableString, Tag
 
 from .base import KIND_MEMBERS, KIND_MEMBER_INDEX, KIND_PAGE, KIND_SOURCE, Flavor
 
@@ -27,6 +27,10 @@ _CHROME = (
 
 _MEMBER_LIST_TITLE_RE = re.compile(r"\bMember List$", re.IGNORECASE)
 _MEMBER_INDEX_RE = re.compile(r"^(functions|globals|namespacemembers)(_\w+)?$")
+
+# Doxygen 1.7 source listings: <a name="l00042"></a>00042 code...
+_LINE_ANCHOR_RE = re.compile(r"^l\d+$")
+_LINE_NUMBER_RE = re.compile(r"^\d+ ")
 
 # Title suffixes stripped to obtain the documented entity's name:
 # "ExVec3 Struct Reference", "QList Class Template Reference".
@@ -94,11 +98,32 @@ class DoxygenFlavor(Flavor):
     def entity_name(self, title: str) -> str:
         return _NAME_SUFFIX_RE.sub("", title)
 
+    def tidy(self, root: Tag) -> None:
+        """Code fragments become code blocks without line numbers, member
+        signature tables one-line signatures, and member summary tables
+        lists under their group headings; member-title permalinks go."""
+        factory = BeautifulSoup("", "lxml")
+        for permalink in root.select("span.permalink"):
+            permalink.decompose()
+        for fragment in root.select("div.fragment, pre.fragment"):
+            # Doxygen 1.7 wraps its pre.fragment in a div.fragment.
+            if not (fragment.name == "pre" and _has_class(fragment.parent, "div", "fragment")):
+                _tidy_fragment(fragment, factory)
+        for proto in root.select("div.memproto"):
+            _tidy_signature(proto, factory)
+        for table in root.select("table.memberdecls"):
+            _tidy_member_summary(table, factory)
+
     def member_section(self, target: Tag) -> list[Tag] | None:
         """A member is documented in a div.memitem, after its anchor and,
         from Doxygen 1.8.13, an h2.memtitle heading; older versions have no
         heading.  An anchor inside a memitem (an enum value) names the
-        enclosing member's section."""
+        enclosing member's section.
+
+        Each overload has its own anchor, so the section comes with the
+        member's other overloads in the same group (see _overloads), and one
+        read covers every overload.
+        """
         item = target.find_parent("div", class_="memitem")
         if item is None:
             following = target.find_next_sibling()
@@ -107,10 +132,181 @@ class DoxygenFlavor(Flavor):
             if not _has_class(following, "div", "memitem"):
                 return None
             item = following
-        heading = item.find_previous_sibling()
-        if _has_class(heading, "h2", "memtitle"):
-            return [heading, item]
+        nodes: list[Tag] = []
+        for overload in _overloads(item):
+            heading = overload.find_previous_sibling()
+            if _has_class(heading, "h2", "memtitle"):
+                nodes.append(heading)
+            nodes.append(overload)
+        return nodes
+
+
+def _member_name(item: Tag) -> str | None:
+    """Return the qualified name a memitem documents ("Action::setIcon")."""
+    cell = item.select_one("td.memname")
+    words = cell.get_text(" ", strip=True).split() if cell else []
+    return words[-1] if words else None
+
+
+def _is_group_heading(el: Tag) -> bool:
+    """Return whether an element is a heading other than a member title."""
+    return (
+        el.name in ("h1", "h2", "h3", "h4", "h5", "h6")
+        and not _has_class(el, "h2", "memtitle")
+    )
+
+
+def _overloads(item: Tag) -> list[Tag]:
+    """Return the memitems documenting item's member within its group.
+
+    A group is the run of siblings between headings other than member titles
+    ("Member Function Documentation").  Overloads share the member's
+    qualified name; Doxygen 1.7 has no "[1/4]" member titles to tell them by.
+    """
+    name = _member_name(item)
+    if name is None or item.parent is None:
         return [item]
+    groups: list[list[Tag]] = [[]]
+    for sib in item.parent.find_all(True, recursive=False):
+        if _is_group_heading(sib):
+            groups.append([])
+        elif _has_class(sib, "div", "memitem"):
+            groups[-1].append(sib)
+    group = next(g for g in groups if any(el is item for el in g))
+    return [el for el in group if el is item or _member_name(el) == name]
+
+
+def _tidy_fragment(fragment: Tag, factory: BeautifulSoup) -> None:
+    """Make a code fragment a <pre><code> block without line numbers.
+
+    Doxygen 1.8.13+ writes each line as a div.line, with a span.lineno in
+    source listings; Doxygen 1.7 writes a <pre> with each source line
+    numbered after an <a name="l00001"> anchor.
+    """
+    pre = fragment if fragment.name == "pre" else fragment.find("pre")
+    if pre is not None:
+        for anchor in pre.find_all("a", attrs={"name": _LINE_ANCHOR_RE}):
+            number = anchor.next_sibling
+            if isinstance(number, NavigableString):
+                match = _LINE_NUMBER_RE.match(number)
+                if match:
+                    number.replace_with(number[match.end():])
+            elif isinstance(number, Tag) and number.get_text().isdigit():
+                # A line that defines a class links its number to the class.
+                rest = number.next_sibling
+                number.decompose()
+                if isinstance(rest, NavigableString) and rest.startswith(" "):
+                    rest.replace_with(rest[1:])
+            anchor.decompose()
+        return
+    lines = fragment.select("div.line")
+    if not lines:
+        return
+    for number in fragment.select("span.lineno"):
+        number.decompose()
+    code = factory.new_tag("code")
+    code.string = "\n".join(line.get_text().rstrip() for line in lines)
+    block = factory.new_tag("pre")
+    block.append(code)
+    fragment.replace_with(block)
+
+
+def _tidy_signature(proto: Tag, factory: BeautifulSoup) -> None:
+    """Replace a member's signature table with a one-line signature.
+
+    The labels (``span.mlabel``, or a "[protected, virtual]" <code> in
+    Doxygen 1.7) follow it.
+    """
+    labels = [label.get_text(strip=True) for label in proto.select("span.mlabel")]
+    for code in proto.select("code"):
+        text = code.get_text(strip=True)
+        if text.startswith("[") and text.endswith("]"):
+            labels.extend(part.strip() for part in text[1:-1].split(",") if part.strip())
+            code.decompose()
+    for extra in proto.select("span.mlabels"):
+        extra.decompose()
+    parts = [el.get_text(" ", strip=True) for el in proto.select("div.memtemplate")]
+    table = proto.select_one("table.memname")
+    parts.append((table or proto).get_text(" ", strip=True))
+    signature = factory.new_tag("p")
+    code = factory.new_tag("code")
+    code.string = _tidy_code_text(" ".join(parts))
+    signature.append(code)
+    if labels:
+        signature.append(" ")
+        label = factory.new_tag("em")
+        label.string = "(" + ", ".join(labels) + ")"
+        signature.append(label)
+    proto.replace_with(signature)
+
+
+def _tidy_code_text(text: str) -> str:
+    """Join the words of a signature taken cell by cell: "f ( int x )" -> "f(int x)"."""
+    text = " ".join(text.replace("\xa0", " ").split())
+    text = re.sub(r"\s*\(\s*", "(", text)
+    text = re.sub(r"\s*\)", ")", text)
+    return re.sub(r"\s+,", ",", text)
+
+
+def _tidy_member_summary(table: Tag, factory: BeautifulSoup) -> None:
+    """Replace a member summary table with its group headings and lists.
+
+    Each member is a list item: its type and declaration, then its brief
+    description.  Spacer rows go.
+    """
+    out: list[Tag] = []
+    items: Tag | None = None
+    template = ""
+    for row in table.select(":scope > tr, :scope > tbody > tr"):
+        heading = row.find(re.compile(r"^h[1-6]$"))
+        left = row.select_one("td.memItemLeft, td.memTemplItemLeft")
+        right = row.select_one("td.memItemRight, td.memTemplItemRight")
+        description = row.select_one("td.mdescRight")
+        params = row.select_one("td.memTemplParams")
+        if heading is not None:
+            out.append(heading.extract())
+            items = None
+        elif "inherit_header" in (row.get("class") or ()):
+            for arrow in row.select("span.dynarrow"):
+                arrow.decompose()
+            label = factory.new_tag("p")
+            strong = factory.new_tag("strong")
+            _move_contents(row.find("td") or row, strong)
+            label.append(strong)
+            out.append(label)
+            items = None
+        elif params is not None:
+            template = params.get_text(" ", strip=True)
+        elif right is not None:
+            if items is None:
+                items = factory.new_tag("ul")
+                out.append(items)
+            item = factory.new_tag("li")
+            if template:
+                item.append(template + " ")
+                template = ""
+            if left is not None:
+                _move_contents(left, item)
+                item.append(" ")
+            _move_contents(right, item)
+            items.append(item)
+        elif description is not None and items is not None and items.contents:
+            if description.get_text(strip=True):
+                last = items.contents[-1]
+                last.append(" — ")
+                _move_contents(description, last)
+    for el in out:
+        table.insert_before(el)
+    table.decompose()
+
+
+def _move_contents(source: Tag, target: Tag) -> None:
+    """Move source's children to the end of target, with no-break spaces as spaces."""
+    for text in source.find_all(string=True):
+        if "\xa0" in text:
+            text.replace_with(text.replace("\xa0", " "))
+    for child in list(source.contents):
+        target.append(child)
 
 
 def _remove_footer(main: Tag) -> None:
